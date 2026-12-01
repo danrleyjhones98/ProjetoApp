@@ -650,6 +650,13 @@ margin: 16px 0 8px;
 font-size: 0.95rem;
 }
 
+.list-actions {
+display: flex;
+align-items: center;
+gap: 6px;
+flex-shrink: 0;
+}
+
 .measure-assignment-actions {
 display: flex;
 flex-wrap: wrap;

@@ -1370,6 +1370,14 @@ const li = document.createElement("li");
 const span = document.createElement("span");
 span.textContent = item;
 
+const actions = document.createElement("div");
+actions.className = "list-actions";
+const editButton = document.createElement("button");
+editButton.type = "button";
+editButton.className = "btn-del-item";
+editButton.textContent = "Editar";
+editButton.addEventListener("click", () => editStandardItem(key, index));
+
 const btn = document.createElement("button");
 btn.type = "button";
 btn.className = "btn-del-item";
@@ -1406,10 +1414,106 @@ renderStandardLists();
 showToast("Item removido dos cadastros.");
 });
 
+actions.append(editButton, btn);
 li.appendChild(span);
-li.appendChild(btn);
+li.appendChild(actions);
 ul.appendChild(li);
 });
+}
+
+function editStandardItem(key, index) {
+const current = state[key][index];
+const value = window.prompt(
+key === "clientes" ? "Novo nome do cliente:" :
+key === "tipos" ? "Novo nome do tipo de item:" :
+"Nova medida:",
+current
+);
+if (!value || !value.trim()) return;
+const nextValue = value.trim();
+if (state[key].some((item, itemIndex) =>
+itemIndex !== index &&
+item.toLocaleLowerCase("pt-BR") === nextValue.toLocaleLowerCase("pt-BR")
+)) {
+showToast("Este nome já está cadastrado.");
+return;
+}
+
+if (key === "clientes") {
+const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
+if (nextDefaults[current]) {
+nextDefaults[nextValue] = nextDefaults[current];
+delete nextDefaults[current];
+}
+const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+if (nextByClient[current]) {
+nextByClient[nextValue] = nextByClient[current];
+delete nextByClient[current];
+}
+const nextState = {
+...state,
+clientes: state.clientes.map((item, itemIndex) => itemIndex === index ? nextValue : item),
+medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorCliente: nextByClient,
+registros: state.registros.map((record) => record.cliente === current ? { ...record, cliente: nextValue } : record)
+};
+if (!saveState(nextState)) return;
+state = nextState;
+} else if (key === "tipos") {
+const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
+if (nextMeasuresByType[current]) {
+nextMeasuresByType[nextValue] = nextMeasuresByType[current];
+delete nextMeasuresByType[current];
+}
+const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
+Object.keys(nextDefaults).forEach((client) => {
+if (Object.prototype.hasOwnProperty.call(nextDefaults[client], current)) {
+nextDefaults[client][nextValue] = nextDefaults[client][current];
+delete nextDefaults[client][current];
+}
+});
+const nextState = {
+...state,
+tipos: state.tipos.map((item, itemIndex) => itemIndex === index ? nextValue : item),
+medidasPorTipo: nextMeasuresByType,
+medidasPadraoPorClienteETipo: nextDefaults,
+registros: state.registros.map((record) => record.tipoItem === current ? { ...record, tipoItem: nextValue } : record)
+};
+if (!saveState(nextState)) return;
+state = nextState;
+} else if (key === "medidas") {
+const replaceMeasure = (measure) => measure === current ? nextValue : measure;
+const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+Object.keys(nextByClient).forEach((client) => {
+nextByClient[client] = [...new Set(nextByClient[client].map(replaceMeasure))];
+});
+const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
+Object.keys(nextMeasuresByType).forEach((itemType) => {
+nextMeasuresByType[itemType] = [...new Set(nextMeasuresByType[itemType].map(replaceMeasure))];
+});
+const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
+Object.keys(nextDefaults).forEach((client) => {
+Object.keys(nextDefaults[client]).forEach((itemType) => {
+if (nextDefaults[client][itemType] === current) nextDefaults[client][itemType] = nextValue;
+});
+});
+const nextState = {
+...state,
+medidas: state.medidas.map((item, itemIndex) => itemIndex === index ? nextValue : item),
+medidasPorCliente: nextByClient,
+medidasPorTipo: nextMeasuresByType,
+medidasPadraoPorClienteETipo: nextDefaults,
+registros: state.registros.map((record) => record.medida === current ? { ...record, medida: nextValue } : record)
+};
+if (!saveState(nextState)) return;
+state = nextState;
+}
+
+renderSelects();
+renderStandardLists();
+renderTable();
+renderBoxHistory();
+showToast("Cadastro atualizado.");
 }
 
 function renderInventoryItems() {
@@ -1423,17 +1527,86 @@ const li = document.createElement("li");
 const description = document.createElement("span");
 description.textContent = `${getCategoryLabel(item.categoria)} · ${getInventoryLabel(item)}`;
 
+const actions = document.createElement("div");
+actions.className = "list-actions";
+const editButton = document.createElement("button");
+editButton.type = "button";
+editButton.className = "btn-del-item";
+editButton.textContent = "Editar";
+editButton.addEventListener("click", () => editInventoryItem(item));
+
 const button = document.createElement("button");
 button.type = "button";
 button.className = "btn-del-item";
 button.textContent = "Excluir";
 button.addEventListener("click", () => deleteInventoryItem(item.id));
-li.append(description, button);
+actions.append(editButton, button);
+li.append(description, actions);
 list.appendChild(li);
 });
 }
 
 renderInventorySelects();
+}
+
+function editInventoryItem(item) {
+const nome = window.prompt("Nome da mercadoria:", item.nome);
+if (nome === null) return;
+const cleanName = nome.trim();
+if (!cleanName) {
+showToast("Informe o nome da mercadoria.");
+return;
+}
+
+const categoria = window.prompt(
+"Categoria (madeira, pregos, pallet, box ou outro):",
+item.categoria
+);
+if (categoria === null) return;
+const cleanCategory = categoria.trim().toLocaleLowerCase("pt-BR");
+if (!["", "madeira", "pregos", "pallet", "box", "outro"].includes(cleanCategory)) {
+showToast("Categoria inválida.");
+return;
+}
+
+const medida = window.prompt("Medida / descrição:", item.medida || "");
+if (medida === null) return;
+const duplicate = state.itensEstoque.some((existing) =>
+existing.id !== item.id &&
+existing.nome.toLocaleLowerCase("pt-BR") === cleanName.toLocaleLowerCase("pt-BR") &&
+existing.categoria === cleanCategory &&
+(existing.medida || "").toLocaleLowerCase("pt-BR") === medida.trim().toLocaleLowerCase("pt-BR")
+);
+if (duplicate) {
+showToast("Já existe uma mercadoria com esses dados.");
+return;
+}
+
+const oldName = item.nome;
+const items = state.itensEstoque.map((existing) =>
+existing.id === item.id
+? { ...existing, nome: cleanName, categoria: cleanCategory, unidade: "", medida: medida.trim() }
+: existing
+);
+const tipos = state.tipos.map((type) => type === oldName ? cleanName : type);
+const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
+if (nextMeasuresByType[oldName]) {
+nextMeasuresByType[cleanName] = nextMeasuresByType[oldName];
+delete nextMeasuresByType[oldName];
+}
+const nextState = {
+...state,
+itensEstoque: items,
+tipos: [...new Set(tipos)],
+medidasPorTipo: nextMeasuresByType
+};
+if (!saveState(nextState)) return;
+state = nextState;
+renderSelects();
+renderStandardLists();
+renderInventoryItems();
+renderDashboard();
+showToast("Mercadoria atualizada.");
 }
 
 function deleteInventoryItem(id) {
