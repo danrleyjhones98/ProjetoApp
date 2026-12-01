@@ -1321,9 +1321,10 @@ showToast(`Medida "${measure}" cadastrada.`);
 
 function renderStandardLists() {
 renderList("clientes", "list-clientes");
+renderList("tipos", "list-tipos");
 renderList("medidas", "list-medidas");
 renderClientMeasures();
-renderInventoryItems();
+renderInventorySelects();
 }
 
 document.getElementById("select-edit-box").addEventListener("change", (event) => {
@@ -1537,143 +1538,6 @@ renderTable();
 renderBoxHistory();
 showToast("Cadastro atualizado.");
 }
-
-function renderInventoryItems() {
-const list = document.getElementById("list-itens-estoque");
-list.innerHTML = "";
-if (state.itensEstoque.length === 0) {
-list.innerHTML = '<li class="list-empty">Nenhum item de estoque cadastrado.</li>';
-} else {
-state.itensEstoque.forEach((item) => {
-const li = document.createElement("li");
-const description = document.createElement("span");
-description.textContent = getInventoryLabel(item);
-
-const actions = document.createElement("div");
-actions.className = "list-actions";
-const editButton = document.createElement("button");
-editButton.type = "button";
-editButton.className = "btn-del-item";
-editButton.textContent = "Editar";
-editButton.addEventListener("click", () => editInventoryItem(item));
-
-const button = document.createElement("button");
-button.type = "button";
-button.className = "btn-del-item";
-button.textContent = "Excluir";
-button.addEventListener("click", () => deleteInventoryItem(item.id));
-actions.append(editButton, button);
-li.append(description, actions);
-list.appendChild(li);
-});
-}
-
-renderInventorySelects();
-}
-
-function editInventoryItem(item) {
-const nome = window.prompt("Nome do tipo de item:", item.nome);
-if (nome === null) return;
-const cleanName = nome.trim();
-if (!cleanName) {
-showToast("Informe o nome da mercadoria.");
-return;
-}
-const medida = window.prompt("Medida / descrição:", item.medida || "");
-if (medida === null) return;
-const duplicate = state.itensEstoque.some((existing) =>
-existing.id !== item.id &&
-existing.nome.toLocaleLowerCase("pt-BR") === cleanName.toLocaleLowerCase("pt-BR") &&
-(existing.medida || "").toLocaleLowerCase("pt-BR") === medida.trim().toLocaleLowerCase("pt-BR")
-);
-if (duplicate) {
-showToast("Já existe uma mercadoria com esses dados.");
-return;
-}
-
-const oldName = item.nome;
-const items = state.itensEstoque.map((existing) =>
-existing.id === item.id
-? { ...existing, nome: cleanName, categoria: "outro", unidade: "", medida: medida.trim() }
-: existing
-);
-const tipos = state.tipos.map((type) => type === oldName ? cleanName : type);
-const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
-if (nextMeasuresByType[oldName]) {
-nextMeasuresByType[cleanName] = nextMeasuresByType[oldName];
-delete nextMeasuresByType[oldName];
-}
-const nextState = {
-...state,
-itensEstoque: items,
-tipos: [...new Set(tipos)],
-medidasPorTipo: nextMeasuresByType
-};
-if (!saveState(nextState)) return;
-state = nextState;
-renderSelects();
-renderStandardLists();
-renderInventoryItems();
-renderDashboard();
-showToast("Mercadoria atualizada.");
-}
-
-function deleteInventoryItem(id) {
-if (state.modelosBox.some((model) => model.itemId === id)) {
-showToast("Exclua o modelo de box vinculado antes de remover este item.");
-return;
-}
-if (state.movimentacoes.some((movement) => movement.itemId === id)) {
-showToast("Este item tem movimentações no histórico e não pode ser excluído.");
-return;
-}
-if (state.modelosBox.some((model) => model.componentes.some((component) => component.itemId === id))) {
-showToast("Este item faz parte de um modelo de box e não pode ser excluído.");
-return;
-}
-if (!window.confirm("Excluir este item do cadastro de estoque?")) return;
-
-const items = state.itensEstoque.filter((item) => item.id !== id);
-if (!saveState({ ...state, itensEstoque: items })) return;
-state.itensEstoque = items;
-renderInventoryItems();
-renderDashboard();
-showToast("Item de estoque excluído.");
-}
-
-document.getElementById("form-mercadoria").addEventListener("submit", (event) => {
-event.preventDefault();
-const item = {
-id: createEntryId("item"),
-nome: document.getElementById("mercadoria-nome").value.trim(),
-categoria: "outro",
-unidade: "",
-medida: document.getElementById("mercadoria-medida").value.trim()
-};
-const duplicate = state.itensEstoque.some((existing) =>
-Boolean(item.nome || item.categoria || item.medida || item.unidade) &&
-existing.nome.toLocaleLowerCase() === item.nome.toLocaleLowerCase() &&
-existing.medida.toLocaleLowerCase() === item.medida.toLocaleLowerCase() &&
-existing.unidade.toLocaleLowerCase() === item.unidade.toLocaleLowerCase()
-);
-if (duplicate) {
-showToast("Este item já está cadastrado.");
-return;
-}
-
-const items = [...state.itensEstoque, item];
-const tipos = state.tipos.some((tipo) => tipo.toLocaleLowerCase("pt-BR") === item.nome.toLocaleLowerCase("pt-BR"))
-? state.tipos
-: [...state.tipos, item.nome];
-if (!saveState({ ...state, itensEstoque: items, tipos })) return;
-state = { ...state, itensEstoque: items, tipos };
-event.currentTarget.reset();
-renderSelects();
-renderInventoryItems();
-renderDashboard();
-renderStandardLists();
-showToast("Mercadoria cadastrada.");
-});
 
 // Add Standard Forms
 document.querySelectorAll(".add-standard-form").forEach((form) => {

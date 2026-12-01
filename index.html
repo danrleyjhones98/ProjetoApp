@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=27" />
+    <link rel="stylesheet" href="./style.css?v=29" />
 </head>
 
 <body>
@@ -492,7 +492,7 @@
         <section id="tab-padroes" class="tab-panel">
             <h2 class="section-title">Cadastros</h2>
             <p class="section-desc">
-                Gerencie clientes, mercadorias, medidas e os itens usados no controle de estoque.
+                Gerencie clientes, tipos de itens e medidas.
             </p>
 
             <div class="card">
@@ -558,25 +558,16 @@
                     <ul id="list-clientes" class="standard-list"></ul>
                 </div>
 
-                <!-- Tipo de Itens -->
+                <!-- Tipos de Itens -->
                 <div class="card">
                     <h3>Tipo de Itens</h3>
-                    <p class="hint">Cadastre os tipos de item usados nas conferências e no estoque.</p>
-                    <form id="form-mercadoria" class="inventory-form" autocomplete="off">
-                        <div class="form-group">
-                            <label for="mercadoria-nome">Nome do tipo de item *</label>
-                            <input type="text" id="mercadoria-nome" maxlength="80"
-                                placeholder="Ex: Régua, prego 18x27, pallet" required />
-                        </div>
-                        <div class="form-group">
-                            <label for="mercadoria-medida">Medida / descrição</label>
-                            <input type="text" id="mercadoria-medida" maxlength="80"
-                                placeholder="Ex: 1,10 x 0,07 x 0,019" />
-                        </div>
-                        <button type="submit" class="btn btn-primary btn-block">Adicionar tipo de item</button>
+                    <p class="hint">Cadastre os tipos usados nas conferências.</p>
+                    <form class="add-standard-form" data-list="tipos">
+                        <input type="text" placeholder="Ex: Régua, Barrote..." required />
+                        <button type="submit" class="btn btn-primary btn-sm">Adicionar</button>
                     </form>
-                    <h4 class="measure-list-title">Tipos de itens cadastrados</h4>
-                    <ul id="list-itens-estoque" class="standard-list inventory-list"></ul>
+                    <h4 class="measure-list-title">Tipos cadastrados</h4>
+                    <ul id="list-tipos" class="standard-list"></ul>
                 </div>
 
                 <div class="card">
@@ -625,7 +616,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=27"></script>
+    <script src="./app.js?v=29"></script>
 </body>
 
 </html>
