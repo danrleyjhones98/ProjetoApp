@@ -1193,7 +1193,7 @@ fillSelect(selectCliente, state.clientes, "", curCliente);
 renderConferenceTypeSelect(curTipo);
 renderBoxNameEditSelect();
 renderItemTypeSelect(curItemType);
-renderMeasureSelect(curMedida, Boolean(document.getElementById("edit-id").value));
+renderMeasureSelect(curMedida);
 renderProductionClientSelect();
 refreshProductionComponentOptions();
 
@@ -1245,11 +1245,28 @@ select.appendChild(legacyGroup);
 }
 }
 
-function renderMeasureSelect(selectedValue = "", preserveLegacy = false) {
-const select = document.getElementById("select-medida");
+function renderMeasureSelect(selectedValue = "") {
+const input = document.getElementById("select-medida");
+const suggestions = document.getElementById("medidas-disponiveis");
 const client = document.getElementById("select-cliente").value;
 const itemType = document.getElementById("select-item-type").value;
-fillAvailableMeasureSelect(select, client, itemType, selectedValue, preserveLegacy);
+const measures = getAvailableMeasures(client, itemType);
+const assignedMeasure = client && itemType
+? state.medidasPadraoPorClienteETipo[client]?.[itemType] || ""
+: "";
+input.value = selectedValue || (
+measures.includes(assignedMeasure)
+? assignedMeasure
+: measures.length === 1
+? measures[0]
+: ""
+);
+suggestions.innerHTML = "";
+measures.forEach((measure) => {
+const option = document.createElement("option");
+option.value = measure;
+suggestions.appendChild(option);
+});
 }
 
 document.getElementById("select-item-type").addEventListener("change", (event) => {
@@ -1372,6 +1389,7 @@ const volume = quantity === "" ? null : calculateVolumeM3(measure, quantity);
 document.getElementById("input-volume-m3").value = volume === null ? "" : formatVolumeValue(volume);
 }
 
+document.getElementById("select-medida").addEventListener("input", updateVolumePreview);
 document.getElementById("select-medida").addEventListener("change", updateVolumePreview);
 
 const inputReceiptDate = document.getElementById("input-data-recebimento");
@@ -1550,7 +1568,7 @@ medidasPorCliente: getMeasuresByClient(nextMeasuresByClientAndType)
 if (!saveState(nextState)) return;
 state = nextState;
 renderClientMeasures();
-renderMeasureSelect(document.getElementById("select-medida").value, Boolean(document.getElementById("edit-id").value));
+renderMeasureSelect(document.getElementById("select-medida").value);
 showToast(`Medida ${measure} removida de ${client} — ${itemType}.`);
 }
 
@@ -2038,7 +2056,7 @@ renderSelects();
 renderStandardLists();
 }
 document.getElementById(selectIds[target]).value = clean;
-renderMeasureSelect(document.getElementById("select-medida").value, Boolean(document.getElementById("edit-id").value));
+renderMeasureSelect(document.getElementById("select-medida").value);
 updateVolumePreview();
 showToast(`"${clean}" selecionado!`);
 });
@@ -2101,6 +2119,7 @@ e.preventDefault();
 const editId = document.getElementById("edit-id").value;
 const selectedType = document.getElementById("select-tipo").value;
 const selectedItemType = document.getElementById("select-item-type").value;
+const measure = document.getElementById("select-medida").value.trim();
 const selectedBox = getSelectedBox(selectedType);
 const boxModelId = getConferenceBoxModelId(selectedType);
 const boxModel = boxModelId
@@ -2108,6 +2127,10 @@ const boxModel = boxModelId
 : null;
 if (boxModelId && !boxModel) {
 showToast("O modelo de box selecionado não está mais cadastrado.");
+return;
+}
+if (!measure) {
+showToast("Digite ou selecione uma medida.");
 return;
 }
 const totalQuantity = Number(inputTotal.value);
@@ -2147,7 +2170,7 @@ const record = {
 id: editId || (selectedBox ? createEntryId("box-record") : String(Date.now())),
 cliente: document.getElementById("select-cliente").value,
 tipoItem: selectedItemType,
-medida: document.getElementById("select-medida").value,
+medida: measure,
 qtdPacotes: Number(inputPacotes.value) || 0,
 qtdPorPacote: Number(inputUnidPacote.value) || 0,
 ...(hasLines ? {
@@ -2395,10 +2418,10 @@ const selectedType = isBoxEntry
 : `${LEGACY_TYPE_VALUE_PREFIX}${r.tipoItem}`;
 renderConferenceTypeSelect(selectedType);
 renderItemTypeSelect(r.tipoItem);
-renderMeasureSelect(r.tipoItem, r.medida);
 document.getElementById("edit-id").value = r.id;
 document.getElementById("select-cliente").value = r.cliente;
 document.getElementById("select-tipo").value = selectedType;
+renderMeasureSelect(r.medida);
 inputPacotes.value = r.qtdPacotes;
 inputUnidPacote.value = r.qtdPorPacote;
 inputLinhasPacote.value = r.qtdLinhasPorPacote || "";

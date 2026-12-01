@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=39" />
+    <link rel="stylesheet" href="./style.css?v=40" />
 </head>
 
 <body>
@@ -101,9 +101,9 @@
                     <div class="form-group">
                         <label for="select-medida">Medida *</label>
                         <div class="select-with-add">
-                            <select id="select-medida" required>
-                                <option value=""></option>
-                            </select>
+                            <input id="select-medida" type="text" list="medidas-disponiveis" maxlength="80"
+                                placeholder="Digite ou selecione uma medida" autocomplete="off" required />
+                            <datalist id="medidas-disponiveis"></datalist>
                             <button type="button" class="btn-quick-add" data-target="medidas"
                                 title="Adicionar nova medida">+</button>
                         </div>
@@ -637,7 +637,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=39"></script>
+    <script src="./app.js?v=40"></script>
 </body>
 
 </html>
