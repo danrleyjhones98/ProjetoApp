@@ -985,8 +985,18 @@ select.appendChild(legacyGroup);
 function renderMeasureSelect(selectedValue = "", preserveLegacy = false) {
 const select = document.getElementById("select-medida");
 const client = document.getElementById("select-cliente").value;
-const measures = client ? state.medidasPorCliente[client] || [] : [];
+const itemType = document.getElementById("select-item-type").value;
+const assignedMeasure = client && itemType
+? state.medidasPadraoPorClienteETipo[client]?.[itemType] || ""
+: "";
+const measures = state.medidas.length > 0 ? state.medidas : [];
 fillSelect(select, measures, "", selectedValue);
+
+if (!selectedValue && assignedMeasure) {
+select.value = assignedMeasure;
+} else if (!selectedValue && measures.length === 1) {
+select.value = measures[0];
+}
 
 if (preserveLegacy && selectedValue && !measures.includes(selectedValue)) {
 const legacyGroup = document.createElement("optgroup");
@@ -1001,6 +1011,7 @@ select.appendChild(legacyGroup);
 }
 
 document.getElementById("select-item-type").addEventListener("change", (event) => {
+renderMeasureSelect();
 updateVolumePreview();
 });
 
@@ -1144,7 +1155,7 @@ select.innerHTML = '<option value="">Selecione um item...</option>';
 state.itensEstoque.forEach((item) => {
 const option = document.createElement("option");
 option.value = item.id;
-option.textContent = `${getCategoryLabel(item.categoria)} — ${getInventoryLabel(item)}${item.unidade ? ` (${item.unidade})` : ""}`;
+option.textContent = `${getCategoryLabel(item.categoria)} — ${getInventoryLabel(item)}`;
 option.selected = item.id === selectedItemId;
 select.appendChild(option);
 });
@@ -1154,9 +1165,9 @@ updateMovementUnitHint();
 function updateMovementUnitHint() {
 const item = getInventoryItem(document.getElementById("mov-item").value);
 document.getElementById("mov-unit-hint").textContent = item
-? (item.unidade ? `Quantidade em ${item.unidade}.` : "A unidade de contagem deste item não foi informada.")
+? "Informe a quantidade da movimentação."
 : state.itensEstoque.length
-? "Selecione o item para ver sua unidade de contagem."
+? "Selecione o item para informar a quantidade."
 : "Cadastre mercadorias em Cadastros antes de movimentar o estoque.";
 }
 
@@ -1173,82 +1184,97 @@ selectEl.appendChild(opt);
 
 function renderClientMeasures() {
 const clientSelect = document.getElementById("select-measure-client");
+const typeSelect = document.getElementById("select-client-measure-type");
 const measureSelect = document.getElementById("select-client-measure");
 const list = document.getElementById("list-client-measures");
 const status = document.getElementById("client-measure-status");
 const client = clientSelect.value;
+const itemType = typeSelect.value;
 
 fillSelect(clientSelect, state.clientes, "Selecione um cliente...", client);
-fillSelect(measureSelect, state.medidas, "Selecione uma medida...", "");
-measureSelect.disabled = !client || state.medidas.length === 0;
+fillSelect(typeSelect, state.tipos, "Selecione um tipo de item...", itemType);
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", measureSelect.value);
+measureSelect.disabled = !client || !itemType || state.medidas.length === 0;
 list.innerHTML = "";
 
-if (!client) {
-status.textContent = "Selecione um cliente para ver as medidas vinculadas.";
-list.innerHTML = '<li class="list-empty">Nenhum cliente selecionado.</li>';
-return;
+if (!client || !itemType) {
+status.textContent = "Selecione o cliente, o tipo de item e a medida.";
+} else {
+const assignedMeasure = state.medidasPadraoPorClienteETipo[client]?.[itemType] || "";
+status.textContent = assignedMeasure
+? `Medida atribuída: ${assignedMeasure}.`
+: "Esta combinação ainda não possui medida atribuída.";
 }
 
-const measures = state.medidasPorCliente[client] || [];
-if (measures.length === 0) {
-status.textContent = "Nenhuma medida vinculada a este cliente.";
-list.innerHTML = '<li class="list-empty">Nenhuma medida vinculada.</li>';
-return;
-}
-
-status.textContent = `${measures.length} medida(s) vinculada(s) a ${client}.`;
-measures.forEach((measure) => {
+let combinationsCount = 0;
+Object.keys(state.medidasPadraoPorClienteETipo).forEach((clientName) => {
+Object.keys(state.medidasPadraoPorClienteETipo[clientName]).forEach((typeName) => {
+combinationsCount++;
 const li = document.createElement("li");
 const label = document.createElement("span");
-label.textContent = measure;
+label.textContent = `${clientName} · ${typeName} · ${state.medidasPadraoPorClienteETipo[clientName][typeName]}`;
 const button = document.createElement("button");
 button.type = "button";
 button.className = "btn-del-item";
 button.textContent = "Remover";
-button.addEventListener("click", () => removeClientMeasure(client, measure));
+button.addEventListener("click", () => removeClientMeasure(clientName, typeName));
 li.append(label, button);
 list.appendChild(li);
 });
+});
+if (combinationsCount === 0) {
+list.innerHTML = '<li class="list-empty">Nenhuma combinação cadastrada.</li>';
+}
 }
 
-function removeClientMeasure(client, measure) {
-const measures = (state.medidasPorCliente[client] || []).filter((item) => item !== measure);
-const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
-if (measures.length) nextByClient[client] = measures;
-else delete nextByClient[client];
-const nextState = { ...state, medidasPorCliente: nextByClient };
+document.getElementById("select-client-measure-type").addEventListener("change", renderClientMeasures);
+
+function removeClientMeasure(client, itemType) {
+const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
+nextDefaults[client] = Object.assign(Object.create(null), nextDefaults[client] || {});
+delete nextDefaults[client][itemType];
+if (Object.keys(nextDefaults[client]).length === 0) delete nextDefaults[client];
+const nextState = { ...state, medidasPadraoPorClienteETipo: nextDefaults };
 if (!saveState(nextState)) return;
 state = nextState;
 renderClientMeasures();
 renderMeasureSelect(document.getElementById("select-medida").value, Boolean(document.getElementById("edit-id").value));
-showToast(`Medida removida do cliente ${client}.`);
+showToast(`Combinação removida de ${client} — ${itemType}.`);
 }
 
 document.getElementById("select-measure-client").addEventListener("change", renderClientMeasures);
 document.getElementById("form-client-measures").addEventListener("submit", (event) => {
 event.preventDefault();
 const client = document.getElementById("select-measure-client").value;
+const itemType = document.getElementById("select-client-measure-type").value;
 const measure = document.getElementById("select-client-measure").value;
-if (!client || !measure) {
-showToast("Selecione um cliente e uma medida.");
+if (!client || !itemType || !measure) {
+showToast("Selecione o cliente, o tipo de item e a medida.");
 return;
 }
-const measures = state.medidasPorCliente[client] || [];
-if (measures.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))) {
-showToast("Esta medida já está vinculada ao cliente.");
+if (!state.clientes.includes(client) || !state.tipos.includes(itemType) || !state.medidas.includes(measure)) {
+showToast("Uma das opções selecionadas não está cadastrada.");
 return;
 }
-const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
-nextByClient[client] = [...measures, measure];
-const nextState = { ...state, medidasPorCliente: nextByClient };
+const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
+nextDefaults[client] = Object.assign(Object.create(null), nextDefaults[client] || {});
+nextDefaults[client][itemType] = measure;
+const nextMeasuresByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+nextMeasuresByClient[client] = [...new Set([...(nextMeasuresByClient[client] || []), measure])];
+const nextState = {
+...state,
+medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorCliente: nextMeasuresByClient
+};
 if (!saveState(nextState)) return;
 state = nextState;
 renderClientMeasures();
-if (document.getElementById("select-cliente").value === client) {
+if (document.getElementById("select-cliente").value === client &&
+document.getElementById("select-item-type").value === itemType) {
 renderMeasureSelect(measure);
 updateVolumePreview();
 }
-showToast(`Medida vinculada ao cliente ${client}.`);
+showToast(`Medida atribuída a ${client} — ${itemType}.`);
 });
 
 document.getElementById("form-add-measure").addEventListener("submit", (event) => {
@@ -1395,7 +1421,7 @@ list.innerHTML = '<li class="list-empty">Nenhum item de estoque cadastrado.</li>
 state.itensEstoque.forEach((item) => {
 const li = document.createElement("li");
 const description = document.createElement("span");
-description.textContent = `${getCategoryLabel(item.categoria)} · ${getInventoryLabel(item)}${item.unidade ? ` (${item.unidade})` : ""}`;
+description.textContent = `${getCategoryLabel(item.categoria)} · ${getInventoryLabel(item)}`;
 
 const button = document.createElement("button");
 button.type = "button";
@@ -1439,7 +1465,7 @@ const item = {
 id: createEntryId("item"),
 nome: document.getElementById("mercadoria-nome").value.trim(),
 categoria: document.getElementById("mercadoria-categoria").value,
-unidade: document.getElementById("mercadoria-unidade").value.trim(),
+unidade: "",
 medida: document.getElementById("mercadoria-medida").value.trim()
 };
 const duplicate = state.itensEstoque.some((existing) =>
@@ -1954,9 +1980,9 @@ tbody.innerHTML = summary.map((row) => `
 <td>${escapeHTML(getCategoryLabel(row.categoria))}</td>
 <td><strong>${escapeHTML(row.nome || "Item sem nome")}</strong></td>
 <td>${escapeHTML(row.medida || "—")}</td>
-<td class="num">${formatQuantity(row.entradas)}${row.unidade ? ` ${escapeHTML(row.unidade)}` : ""}</td>
-<td class="num">${formatQuantity(row.saidas)}${row.unidade ? ` ${escapeHTML(row.unidade)}` : ""}</td>
-<td class="num"><strong>${formatQuantity(row.entradas - row.saidas)}${row.unidade ? ` ${escapeHTML(row.unidade)}` : ""}</strong></td>
+<td class="num">${formatQuantity(row.entradas)}</td>
+<td class="num">${formatQuantity(row.saidas)}</td>
+<td class="num"><strong>${formatQuantity(row.entradas - row.saidas)}</strong></td>
 </tr>
 `).join("");
 document.getElementById("empty-stock").classList.toggle("hidden", summary.length > 0);
@@ -1973,7 +1999,7 @@ tbody.innerHTML = movements.map((movement) => `
 <td><span class="movement-type ${movement.operacao}">${movement.operacao === "entrada" ? "Entrada" : "Saída"}</span></td>
 <td>${escapeHTML(getCategoryLabel(getInventoryItem(movement.itemId)?.categoria ?? "outro"))}</td>
 <td>${escapeHTML(getInventoryLabel(getInventoryItem(movement.itemId)))}</td>
-<td class="num">${formatQuantity(movement.quantidade)} ${escapeHTML(getInventoryItem(movement.itemId)?.unidade || "")}</td>
+<td class="num">${formatQuantity(movement.quantidade)}</td>
 <td>${escapeHTML(movement.observacao)}</td>
 <td class="actions-col"><button type="button" class="btn-icon delete delete-movement" data-id="${escapeHTML(movement.id)}">Excluir</button></td>
 </tr>
@@ -2064,7 +2090,7 @@ if (operacao === "saida") {
 const disponivel = getItemBalance(itemId);
 if (quantidade > disponivel) {
 const item = getInventoryItem(itemId);
-showToast(`Estoque insuficiente. Disponível: ${formatQuantity(disponivel)} ${item ? item.unidade : ""}.`);
+showToast(`Estoque insuficiente. Disponível: ${formatQuantity(disponivel)}.`);
 return;
 }
 }

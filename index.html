@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=24" />
+    <link rel="stylesheet" href="./style.css?v=25" />
 </head>
 
 <body>
@@ -580,11 +580,7 @@
                                     <option value="outro">Outro</option>
                                 </select>
                             </div>
-                            <div class="form-group">
-                                <label for="mercadoria-unidade">Unidade de contagem</label>
-                                <input type="text" id="mercadoria-unidade" maxlength="20"
-                                    placeholder="Ex: peça, kg, pallet" />
-                            </div>
+                            <div class="form-group"></div>
                         </div>
                         <div class="form-group">
                             <label for="mercadoria-medida">Medida / descrição</label>
@@ -613,7 +609,7 @@
 
                 <div class="card">
                     <h3>Medidas por cliente</h3>
-                    <p class="hint">Vincule as medidas disponíveis para cada cliente. Na conferência, você escolherá a medida manualmente.</p>
+                    <p class="hint">Selecione o cliente, o tipo de item e a medida para criar a combinação.</p>
                     <form id="form-client-measures">
                         <div class="form-group">
                             <label for="select-measure-client">Cliente</label>
@@ -622,15 +618,21 @@
                             </select>
                         </div>
                         <div class="form-group">
-                            <label for="select-client-measure">Medida</label>
-                            <select id="select-client-measure" required disabled>
+                            <label for="select-client-measure-type">Tipo de item</label>
+                            <select id="select-client-measure-type" required>
                                 <option value=""></option>
                             </select>
                         </div>
-                        <button type="submit" class="btn btn-primary btn-sm">Vincular medida</button>
+                        <div class="form-group">
+                            <label for="select-client-measure">Medida</label>
+                            <select id="select-client-measure" required>
+                                <option value=""></option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm">Atribuir medida</button>
                     </form>
-                    <small id="client-measure-status" class="hint" role="status" aria-live="polite">Selecione um cliente para ver as medidas vinculadas.</small>
-                    <h4 class="measure-list-title">Medidas vinculadas ao cliente</h4>
+                    <small id="client-measure-status" class="hint" role="status" aria-live="polite">Selecione as três opções para atribuir uma medida.</small>
+                    <h4 class="measure-list-title">Combinações cadastradas</h4>
                     <ul id="list-client-measures" class="standard-list"></ul>
                 </div>
             </div>
@@ -639,7 +641,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=24"></script>
+    <script src="./app.js?v=25"></script>
 </body>
 
 </html>
