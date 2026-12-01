@@ -977,8 +977,12 @@ switchTab(btn.dataset.tab);
 });
 
 document.getElementById("btn-box-management").addEventListener("click", () => {
-switchTab("tab-padroes");
-document.getElementById("input-new-box-name").focus();
+const name = window.prompt("Nome do novo Box:");
+if (name === null) return;
+const box = addCustomBox(name);
+if (!box) return;
+document.getElementById("select-tipo").value = `${BOX_ENTRY_VALUE_PREFIX}${box.id}`;
+showToast(`${box.name} incluído e selecionado.`);
 });
 
 function switchTab(tabId) {
@@ -1415,27 +1419,33 @@ document.getElementById("select-edit-box").addEventListener("change", (event) =>
 renderBoxNameEditSelect(event.currentTarget.value);
 });
 
-document.getElementById("form-add-box").addEventListener("submit", (event) => {
-event.preventDefault();
-const name = document.getElementById("input-new-box-name").value.trim();
-if (!name) {
+function addCustomBox(name) {
+const cleanName = name.trim();
+if (!cleanName) {
 showToast("Informe um nome para o Box.");
-return;
+return null;
 }
-if (state.boxes.some((box) => box.name.trim().toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+if (state.boxes.some((box) => box.name.trim().toLocaleLowerCase("pt-BR") === cleanName.toLocaleLowerCase("pt-BR"))) {
 showToast("Já existe um Box com esse nome.");
-return;
+return null;
 }
 
-const box = { id: createEntryId("custom-box"), name, number: null };
+const box = { id: createEntryId("custom-box"), name: cleanName, number: null };
 const boxes = [...state.boxes, box];
-if (!saveState({ ...state, boxes })) return;
+if (!saveState({ ...state, boxes })) return null;
 state = { ...state, boxes };
-document.getElementById("input-new-box-name").value = "";
 renderSelects();
 renderBoxHistory();
 renderTable();
-showToast(`${name} incluído com sucesso.`);
+return box;
+}
+
+document.getElementById("form-add-box").addEventListener("submit", (event) => {
+event.preventDefault();
+const box = addCustomBox(document.getElementById("input-new-box-name").value);
+if (!box) return;
+document.getElementById("input-new-box-name").value = "";
+showToast(`${box.name} incluído com sucesso.`);
 });
 
 document.getElementById("form-rename-box").addEventListener("submit", (event) => {
