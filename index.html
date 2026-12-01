@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=32" />
+    <link rel="stylesheet" href="./style.css?v=33" />
 </head>
 
 <body>
@@ -235,24 +235,24 @@
         <section id="tab-dashboard" class="tab-panel">
             <div class="card">
                 <h2>Dashboard de Estoque</h2>
-                <p class="section-desc">As conferências não alteram o saldo. O estoque é separado por item e unidade, e os lançamentos dos Boxes ficam registrados na aba Boxes.</p>
+                <p class="section-desc">O saldo considera a conferência mais recente de cada Box. Os materiais são somados por tipo e medida, independentemente do cliente, e comparados com as composições da aba Produção.</p>
             </div>
 
             <div class="kpi-grid stock-kpi-grid">
                 <div class="kpi-card">
-                    <span class="kpi-label">Entradas registradas</span>
-                    <strong id="dash-entradas" class="kpi-value">0</strong>
-                    <span class="kpi-caption">movimentações</span>
+                    <span class="kpi-label">Boxes conferidos</span>
+                    <strong id="dash-boxes-conferidos" class="kpi-value">0</strong>
+                    <span class="kpi-caption">última conferência de cada Box</span>
                 </div>
                 <div class="kpi-card">
-                    <span class="kpi-label">Saídas registradas</span>
-                    <strong id="dash-saidas" class="kpi-value">0</strong>
-                    <span class="kpi-caption">movimentações</span>
+                    <span class="kpi-label">Última conferência</span>
+                    <strong id="dash-ultima-conferencia" class="kpi-value">—</strong>
+                    <span class="kpi-caption">data mais recente registrada</span>
                 </div>
                 <div class="kpi-card highlight">
                     <span class="kpi-label">Itens com saldo</span>
                     <strong id="dash-itens" class="kpi-value">0</strong>
-                    <span class="kpi-caption">mercadorias disponíveis</span>
+                    <span class="kpi-caption">materiais disponíveis</span>
                 </div>
                 <div class="kpi-card">
                     <span class="kpi-label">Itens sem saldo</span>
@@ -262,28 +262,26 @@
             </div>
 
             <div class="card">
-                <h3>Estoque atual por mercadoria</h3>
+                <h3>Estoque diário por tipo de item e medida</h3>
                 <div class="table-wrapper">
                     <table class="excel-table">
                         <thead>
                             <tr>
-                                <th>Categoria</th>
-                                <th>Item</th>
-                                <th>Medida / descrição</th>
-                                <th class="num">Entradas</th>
-                                <th class="num">Saídas</th>
-                                <th class="num">Saldo</th>
+                                <th>Tipo de item</th>
+                                <th>Medida</th>
+                                <th class="num">Boxes com esse material</th>
+                                <th class="num">Saldo diário</th>
                             </tr>
                         </thead>
                         <tbody id="tbody-saldo-estoque"></tbody>
                     </table>
                 </div>
-                <div id="empty-stock" class="empty-state hidden">Cadastre uma composição na aba Produção e registre entradas de materiais para iniciar o estoque.</div>
+                <div id="empty-stock" class="empty-state hidden">Registre conferências diárias na aba Boxes para visualizar o saldo. Materiais cadastrados na Produção sem conferência aparecem com saldo zero.</div>
             </div>
 
             <div class="card">
                 <h3>Disponibilidade para produção de pallets</h3>
-                <p class="hint">A capacidade é calculada com base no saldo de cada material e na composição cadastrada.</p>
+                <p class="hint">O saldo disponível usa a última conferência de cada Box e é somado por tipo e medida. A capacidade é o total de pallets que a composição cadastrada permite produzir.</p>
                 <div class="table-wrapper">
                     <table class="excel-table">
                         <thead>
@@ -364,7 +362,7 @@
 
         <section id="tab-producao" class="tab-panel">
             <h2 class="section-title">Produção de pallets</h2>
-            <p class="section-desc">Cadastre a composição de cada pallet por cliente. Os componentes passam a aparecer na aba Movimentações para registrar entradas e saídas do estoque.</p>
+            <p class="section-desc">Cadastre a composição de cada pallet por cliente. Os componentes ficam disponíveis em Movimentações; para atualizar a disponibilidade do Dashboard, registre as quantidades diárias desses materiais na aba Boxes.</p>
 
             <div class="card">
                 <div class="card-header">
@@ -639,7 +637,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=32"></script>
+    <script src="./app.js?v=33"></script>
 </body>
 
 </html>

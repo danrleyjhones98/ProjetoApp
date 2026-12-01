@@ -917,20 +917,56 @@ return balance + (movement.operacao === "entrada" ? 1 : -1) * Number(movement.qu
 }, 0);
 }
 
-function getStockSummary() {
-const summary = new Map(state.itensEstoque.map((item) => [item.id, {
-...item,
-entradas: 0,
-saidas: 0
-}]));
-state.movimentacoes.forEach((movement) => {
-const row = summary.get(movement.itemId);
-if (!row) return;
-if (movement.operacao === "entrada") row.entradas += Number(movement.quantidade);
-else row.saidas += Number(movement.quantidade);
+function getProductionStockKey(tipoItem, medida) {
+return JSON.stringify([
+String(tipoItem || "").trim().toLocaleLowerCase("pt-BR"),
+String(medida || "").trim().toLocaleLowerCase("pt-BR")
+]);
+}
+
+function getDailyStockSummary() {
+const latestByBox = new Map();
+state.registros.forEach((record) => {
+const boxId = getRecordBoxId(record);
+if (!boxId) return;
+const current = latestByBox.get(boxId);
+if (!current ||
+record.dataConferencia > current.dataConferencia ||
+(record.dataConferencia === current.dataConferencia && record.id.localeCompare(current.id) > 0)) {
+latestByBox.set(boxId, record);
+}
 });
-return [...summary.values()].sort((a, b) =>
-a.categoria.localeCompare(b.categoria, "pt-BR") || a.nome.localeCompare(b.nome, "pt-BR"));
+
+const summary = new Map();
+const addMaterial = (tipoItem, medida) => {
+const key = getProductionStockKey(tipoItem, medida);
+if (!summary.has(key)) {
+summary.set(key, { tipoItem, medida, boxes: 0, saldo: 0 });
+}
+return summary.get(key);
+};
+
+latestByBox.forEach((record) => {
+const row = addMaterial(record.tipoItem, record.medida);
+row.boxes += 1;
+row.saldo += Number(record.qtdTotalContada);
+});
+state.receitasProducao.forEach((recipe) => {
+recipe.componentes.forEach((component) => addMaterial(component.tipoItem, component.medida));
+});
+
+const rows = [...summary.values()].sort((a, b) =>
+a.tipoItem.localeCompare(b.tipoItem, "pt-BR") ||
+a.medida.localeCompare(b.medida, "pt-BR"));
+return {
+latestBoxes: [...latestByBox.values()],
+latestDate: [...latestByBox.values()].reduce(
+(latest, record) => record.dataConferencia > latest ? record.dataConferencia : latest,
+""
+),
+rows,
+balances: new Map(rows.map((row) => [getProductionStockKey(row.tipoItem, row.medida), row.saldo]))
+};
 }
 
 // Tabs
@@ -1822,6 +1858,7 @@ saveState();
 resetForm();
 renderTable();
 renderBoxHistory();
+renderDashboard();
 });
 
 function resetForm() {
@@ -2074,6 +2111,7 @@ state.registros = state.registros.filter((r) => r.id !== id);
 saveState();
 renderTable();
 renderBoxHistory();
+renderDashboard();
 showToast("Registro excluído.");
 }
 
@@ -2237,9 +2275,11 @@ tbody.appendChild(row);
 document.getElementById("empty-production-recipes").classList.toggle("hidden", state.receitasProducao.length > 0);
 }
 
-function getProductionAvailability(recipe) {
+function getProductionAvailability(recipe, dailyBalances) {
 const components = recipe.componentes.map((component) => {
-const available = Math.max(0, getItemBalance(component.itemId));
+const available = Math.max(0, dailyBalances.get(
+getProductionStockKey(component.tipoItem, component.medida)
+) || 0);
 return {
 ...component,
 available,
@@ -2252,12 +2292,12 @@ possiblePallets: Math.min(...components.map((component) => component.possiblePal
 };
 }
 
-function renderProductionDashboard() {
+function renderProductionDashboard(dailyBalances) {
 const tbody = document.getElementById("tbody-production-dashboard");
 if (!tbody) return;
 tbody.innerHTML = "";
 state.receitasProducao.forEach((recipe) => {
-const availability = getProductionAvailability(recipe);
+const availability = getProductionAvailability(recipe, dailyBalances);
 const row = document.createElement("tr");
 const palletCell = document.createElement("td");
 palletCell.textContent = recipe.nome;
@@ -2312,38 +2352,35 @@ const recipes = state.receitasProducao.filter((entry) => entry.id !== recipeId);
 if (!saveState({ ...state, receitasProducao: recipes })) return;
 state.receitasProducao = recipes;
 renderProductionRecipes();
-renderProductionDashboard();
+renderDashboard();
 showToast("Composição removida. Os registros de estoque foram mantidos.");
 }
 
 function renderDashboard() {
-const summary = getStockSummary();
-document.getElementById("dash-entradas").textContent = formatNumber(
-state.movimentacoes.filter((movement) => movement.operacao === "entrada").length
-);
-document.getElementById("dash-saidas").textContent = formatNumber(
-state.movimentacoes.filter((movement) => movement.operacao === "saida").length
-);
+const dailyStock = getDailyStockSummary();
+const summary = dailyStock.rows;
+document.getElementById("dash-boxes-conferidos").textContent = formatNumber(dailyStock.latestBoxes.length);
+document.getElementById("dash-ultima-conferencia").textContent = dailyStock.latestDate
+? formatDateBR(dailyStock.latestDate)
+: "—";
 document.getElementById("dash-itens").textContent = formatNumber(
-summary.filter((row) => row.entradas - row.saidas > 0).length
+summary.filter((row) => row.saldo > 0).length
 );
 document.getElementById("dash-itens-sem-saldo").textContent = formatNumber(
-summary.filter((row) => row.entradas - row.saidas <= 0).length
+summary.filter((row) => row.saldo <= 0).length
 );
 
 const tbody = document.getElementById("tbody-saldo-estoque");
 tbody.innerHTML = summary.map((row) => `
 <tr>
-<td>${escapeHTML(getCategoryLabel(row.categoria))}</td>
-<td><strong>${escapeHTML(row.nome || "Item sem nome")}</strong></td>
+<td><strong>${escapeHTML(row.tipoItem || "Tipo não informado")}</strong></td>
 <td>${escapeHTML(row.medida || "—")}</td>
-<td class="num">${formatQuantity(row.entradas)}</td>
-<td class="num">${formatQuantity(row.saidas)}</td>
-<td class="num"><strong>${formatQuantity(row.entradas - row.saidas)}</strong></td>
+<td class="num">${formatNumber(row.boxes)}</td>
+<td class="num"><strong>${formatQuantity(row.saldo)}</strong></td>
 </tr>
 `).join("");
 document.getElementById("empty-stock").classList.toggle("hidden", summary.length > 0);
-renderProductionDashboard();
+renderProductionDashboard(dailyStock.balances);
 }
 
 function renderMovements() {
