@@ -1,11 +1,13 @@
 :root {
 --bg: #f3f4f6;
 --surface: #ffffff;
---primary: #fb923c;
---primary-hover: #f97316;
---accent: #c2410c;
---accent-hover: #9a3412;
---brand-ink: #431407;
+--primary: #1e3a2f;
+--accent: #2e6f40;
+--accent-hover: #c2410c;
+--brand-ink: #1e3a2f;
+--orange: #f97316;
+--orange-dark: #c2410c;
+--orange-light: #fff7ed;
 --excel: #1d6f42;
 --text: #1f2937;
 --text-muted: #6b7280;
@@ -33,7 +35,7 @@ padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
 
 .app-header {
 background-color: var(--primary);
-color: var(--brand-ink);
+color: #ffffff;
 padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 0;
 position: sticky;
 top: 0;
@@ -71,7 +73,7 @@ font-weight: 800;
 
 .subtitle {
 font-size: 0.8rem;
-color: var(--brand-ink);
+color: #e2e8f0;
 }
 
 .badge-offline,
@@ -118,8 +120,8 @@ display: none;
 
 .tab-btn {
 flex: 1 0 auto;
-background: rgba(124, 45, 18, 0.08);
-color: var(--brand-ink);
+background: rgba(255, 255, 255, 0.1);
+color: #e5e7eb;
 border: none;
 padding: 12px 8px;
 font-size: 0.92rem;
@@ -132,11 +134,13 @@ transition: background 0.15s, color 0.15s;
 
 .tab-btn.active {
 background: var(--bg);
-color: var(--brand-ink);
+color: var(--primary);
+box-shadow: inset 0 3px 0 var(--orange);
 }
 
 .tab-btn:hover:not(.active) {
-background: var(--primary-hover);
+background: var(--orange-dark);
+color: #ffffff;
 }
 
 .container {
@@ -245,7 +249,7 @@ color: var(--text);
 input:focus, select:focus {
 outline: none;
 border-color: var(--accent);
-box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.16);
+box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.16);
 }
 
 .sync-status {
@@ -264,7 +268,7 @@ margin-bottom: 10px;
 
 button:focus-visible,
 .file-label:focus-visible {
-outline: 3px solid #fb923c;
+outline: 3px solid var(--orange);
 outline-offset: 2px;
 }
 
@@ -375,9 +379,9 @@ background: #dcfce7;
 min-width: 46px;
 min-height: 46px;
 border-radius: 8px;
-border: 1px solid var(--border);
-background: #f9fafb;
-color: var(--brand-ink);
+border: 1px solid #fdba74;
+background: var(--orange-light);
+color: var(--orange-dark);
 font-size: 1.35rem;
 font-weight: 700;
 cursor: pointer;
@@ -385,7 +389,7 @@ cursor: pointer;
 
 .btn-quick-add:active,
 .btn-box-management:active {
-background: #e5e7eb;
+background: #fed7aa;
 }
 
 .grid-2 {
@@ -480,8 +484,8 @@ text-align: center;
 }
 
 .kpi-card.highlight {
-border-color: var(--accent);
-background: #fff7ed;
+border-color: var(--orange);
+background: var(--orange-light);
 }
 
 .kpi-label {
@@ -571,7 +575,7 @@ white-space: nowrap;
 
 .excel-table th {
 background-color: var(--primary);
-color: var(--brand-ink);
+color: #ffffff;
 font-weight: 600;
 text-align: left;
 padding: 10px 12px;
@@ -589,7 +593,7 @@ background-color: #f9fafb;
 }
 
 .excel-table tbody tr:hover {
-background-color: #fff7ed;
+background-color: var(--orange-light);
 }
 
 .excel-table th.num,
