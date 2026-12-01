@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=23" />
+    <link rel="stylesheet" href="./style.css?v=24" />
 </head>
 
 <body>
@@ -561,71 +561,17 @@
                 <!-- Tipos de Item -->
                 <div class="card">
                     <h3>Mercadorias</h3>
-                    <form class="add-standard-form" data-list="tipos">
-                        <input type="text" placeholder="Ex: Régua, Barrote, Linha, Palete..." required />
-                        <button type="submit" class="btn btn-primary btn-sm">Adicionar</button>
-                    </form>
-                    <ul id="list-tipos" class="standard-list"></ul>
-                </div>
-
-                <div class="card">
-                    <h3>Medidas por fornecedor e mercadoria</h3>
-                    <p class="hint">Configure a medida automática para uma combinação específica. Ela não será aplicada a outros fornecedores ou tipos.</p>
-                    <form id="form-client-type-measure">
-                        <div class="grid-2">
-                            <div class="form-group">
-                                <label for="select-measure-client">Fornecedor / Cliente</label>
-                                <select id="select-measure-client" required>
-                                    <option value=""></option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label for="select-client-measure-type">Tipo de Item</label>
-                                <select id="select-client-measure-type" required>
-                                    <option value=""></option>
-                                </select>
-                            </div>
-                        </div>
+                    <p class="hint">Cadastre a mercadoria uma vez para usá-la nas conferências e no controle do estoque.</p>
+                    <form id="form-mercadoria" class="inventory-form" autocomplete="off">
                         <div class="form-group">
-                            <label for="select-client-type-measure">Medida para esta combinação</label>
-                            <select id="select-client-type-measure" required disabled>
-                                <option value=""></option>
-                            </select>
-                        </div>
-                        <div class="measure-assignment-actions">
-                            <button type="submit" class="btn btn-primary btn-sm">Atribuir medida</button>
-                            <button type="button" id="btn-remove-client-measure" class="btn btn-ghost btn-sm hidden">
-                                Remover atribuição
-                            </button>
-                        </div>
-                        <small id="client-measure-status" class="hint" role="status" aria-live="polite">
-                            Selecione um fornecedor e um tipo de item.
-                        </small>
-                    </form>
-                    <form id="form-add-client-type-measure" class="add-standard-form">
-                        <input id="input-new-client-type-measure" type="text" placeholder="Nova medida (ex: 1,10 x 0,07 x 0,019)" required />
-                        <button type="submit" class="btn btn-primary btn-sm">Adicionar e atribuir</button>
-                    </form>
-                    <h4 class="measure-list-title">Medidas disponíveis para atribuir</h4>
-                    <ul id="list-client-type-measures" class="standard-list">
-                        <li class="list-empty">Selecione um tipo de item.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="inventory-setup-grid">
-                <div class="card">
-                    <h3>Itens do estoque</h3>
-                    <p class="hint inventory-hint">Cadastre qualquer tipo de item. Todos os campos são opcionais; informe somente os detalhes disponíveis.</p>
-                    <form id="form-item-estoque" class="inventory-form" autocomplete="off">
-                        <div class="form-group">
-                            <label for="item-nome">Nome do item</label>
-                            <input type="text" id="item-nome" maxlength="80" placeholder="Ex: Régua, prego 18x27, pallet" />
+                            <label for="mercadoria-nome">Nome da mercadoria *</label>
+                            <input type="text" id="mercadoria-nome" maxlength="80"
+                                placeholder="Ex: Régua, prego 18x27, pallet" required />
                         </div>
                         <div class="grid-2">
                             <div class="form-group">
-                                <label for="item-categoria">Categoria</label>
-                                <select id="item-categoria">
+                                <label for="mercadoria-categoria">Categoria</label>
+                                <select id="mercadoria-categoria">
                                     <option value="" selected></option>
                                     <option value="madeira">Madeira</option>
                                     <option value="pregos">Pregos</option>
@@ -635,26 +581,65 @@
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label for="item-unidade">Unidade de contagem</label>
-                                <input type="text" id="item-unidade" maxlength="20" placeholder="Ex: peça, kg, pallet" />
+                                <label for="mercadoria-unidade">Unidade de contagem</label>
+                                <input type="text" id="mercadoria-unidade" maxlength="20"
+                                    placeholder="Ex: peça, kg, pallet" />
                             </div>
                         </div>
                         <div class="form-group">
-                            <label for="item-medida">Medida / descrição</label>
-                            <input type="text" id="item-medida" maxlength="80" placeholder="Ex: 1,10 x 0,07 x 0,019" />
+                            <label for="mercadoria-medida">Medida / descrição</label>
+                            <input type="text" id="mercadoria-medida" maxlength="80"
+                                placeholder="Ex: 1,10 x 0,07 x 0,019" />
                         </div>
-                        <button type="submit" class="btn btn-primary btn-block">Adicionar item</button>
+                        <button type="submit" class="btn btn-primary btn-block">Adicionar mercadoria</button>
                     </form>
+                    <h4 class="measure-list-title">Mercadorias para conferência</h4>
+                    <ul id="list-tipos" class="standard-list"></ul>
+                    <h4 class="measure-list-title">Mercadorias no estoque</h4>
                     <ul id="list-itens-estoque" class="standard-list inventory-list"></ul>
                 </div>
 
+                <div class="card">
+                    <h3>Medidas</h3>
+                    <p class="hint">Cadastre aqui as medidas que poderão ser vinculadas aos clientes.</p>
+                    <form id="form-add-measure" class="add-standard-form">
+                        <input id="input-new-measure" type="text" maxlength="80"
+                            placeholder="Ex: 1,10 x 0,07 x 0,019" required />
+                        <button type="submit" class="btn btn-primary btn-sm">Adicionar medida</button>
+                    </form>
+                    <h4 class="measure-list-title">Medidas cadastradas</h4>
+                    <ul id="list-medidas" class="standard-list"></ul>
+                </div>
+
+                <div class="card">
+                    <h3>Medidas por cliente</h3>
+                    <p class="hint">Vincule as medidas disponíveis para cada cliente. Na conferência, você escolherá a medida manualmente.</p>
+                    <form id="form-client-measures">
+                        <div class="form-group">
+                            <label for="select-measure-client">Cliente</label>
+                            <select id="select-measure-client" required>
+                                <option value=""></option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="select-client-measure">Medida</label>
+                            <select id="select-client-measure" required disabled>
+                                <option value=""></option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm">Vincular medida</button>
+                    </form>
+                    <small id="client-measure-status" class="hint" role="status" aria-live="polite">Selecione um cliente para ver as medidas vinculadas.</small>
+                    <h4 class="measure-list-title">Medidas vinculadas ao cliente</h4>
+                    <ul id="list-client-measures" class="standard-list"></ul>
+                </div>
             </div>
         </section>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=23"></script>
+    <script src="./app.js?v=24"></script>
 </body>
 
 </html>

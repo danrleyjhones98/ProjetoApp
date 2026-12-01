@@ -80,6 +80,7 @@ tipos: [...DEFAULT_STATE.tipos],
 medidas: [...DEFAULT_STATE.medidas],
 medidasPorTipo: createMeasuresByType(DEFAULT_STATE.tipos, DEFAULT_STATE.medidas),
 medidasPadraoPorClienteETipo: Object.create(null),
+medidasPorCliente: Object.create(null),
 bundledDataVersion: 0,
 registros: [],
 movimentacoes: [],
@@ -154,6 +155,15 @@ nextClientDefaults[imported.client] || {}
 if (!clientDefaults[imported.itemType]) clientDefaults[imported.itemType] = imported.measure;
 nextClientDefaults[imported.client] = clientDefaults;
 
+const nextMeasuresByClient = Object.create(null);
+Object.keys(sourceState.medidasPorCliente || {}).forEach((client) => {
+nextMeasuresByClient[client] = [...sourceState.medidasPorCliente[client]];
+});
+const clientMeasures = nextMeasuresByClient[imported.client] || [];
+if (!clientMeasures.includes(imported.measure)) {
+nextMeasuresByClient[imported.client] = [...clientMeasures, imported.measure];
+}
+
 const recordAlreadyImported = sourceState.registros.some((record) =>
 record.cliente === imported.record.cliente &&
 record.tipoItem === imported.record.tipoItem &&
@@ -186,6 +196,7 @@ medidas: sourceState.medidas.includes(imported.measure)
 : [...sourceState.medidas, imported.measure],
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: nextClientDefaults,
+medidasPorCliente: nextMeasuresByClient,
 registros: nextRecords,
 bundledDataVersion: IMPORTED_CSV_DATA_VERSION
 };
@@ -402,6 +413,32 @@ if (Object.keys(typeDefaults).length > 0) defaultMeasuresByClientAndType[client]
 });
 }
 
+const measuresByClient = Object.create(null);
+const sourceMeasuresByClient = candidate.medidasPorCliente;
+if (sourceMeasuresByClient !== undefined) {
+if (!sourceMeasuresByClient || typeof sourceMeasuresByClient !== "object" || Array.isArray(sourceMeasuresByClient) ||
+!Object.keys(sourceMeasuresByClient).every((client) =>
+Array.isArray(sourceMeasuresByClient[client]) &&
+sourceMeasuresByClient[client].every((measure) => typeof measure === "string")
+)) {
+throw new Error("As medidas vinculadas aos clientes são inválidas.");
+}
+Object.keys(sourceMeasuresByClient).forEach((client) => {
+const clientMeasures = [...new Set(sourceMeasuresByClient[client])];
+clientMeasures.forEach((measure) => {
+if (!allMeasures.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))) {
+allMeasures.push(measure);
+}
+});
+if (clientMeasures.length > 0) measuresByClient[client] = clientMeasures;
+});
+} else {
+Object.keys(defaultMeasuresByClientAndType).forEach((client) => {
+const clientMeasures = [...new Set(Object.values(defaultMeasuresByClientAndType[client]))];
+if (clientMeasures.length > 0) measuresByClient[client] = clientMeasures;
+});
+}
+
 return {
 boxes,
 clientes: candidate.clientes ? [...candidate.clientes] : [...fallback.clientes],
@@ -409,6 +446,7 @@ tipos: types,
 medidas: allMeasures,
 medidasPorTipo: measuresByType,
 medidasPadraoPorClienteETipo: defaultMeasuresByClientAndType,
+medidasPorCliente: measuresByClient,
 bundledDataVersion,
 registros: candidate.registros.map((record) => (
 record.boxNumber !== undefined && record.boxId === undefined
@@ -920,7 +958,7 @@ fillSelect(selectCliente, state.clientes, "", curCliente);
 renderConferenceTypeSelect(curTipo);
 renderBoxNameEditSelect();
 renderItemTypeSelect(curItemType);
-renderMeasureSelect(curItemType, curMedida || getAssignedMeasure(curCliente, curItemType));
+renderMeasureSelect(curMedida, Boolean(document.getElementById("edit-id").value));
 
 fillSelect(filterCliente, state.clientes, "Todos os clientes", curFCliente);
 fillSelect(filterTipo, conferenceTypes, "Todos os itens", curFTipo);
@@ -944,16 +982,13 @@ select.appendChild(legacyGroup);
 }
 }
 
-function getAssignedMeasure(client, itemType) {
-return state.medidasPadraoPorClienteETipo[client]?.[itemType] || "";
-}
-
-function renderMeasureSelect(itemType, selectedValue = "") {
+function renderMeasureSelect(selectedValue = "", preserveLegacy = false) {
 const select = document.getElementById("select-medida");
-const measures = itemType ? state.medidasPorTipo[itemType] || [] : [];
+const client = document.getElementById("select-cliente").value;
+const measures = client ? state.medidasPorCliente[client] || [] : [];
 fillSelect(select, measures, "", selectedValue);
 
-if (selectedValue && !measures.includes(selectedValue)) {
+if (preserveLegacy && selectedValue && !measures.includes(selectedValue)) {
 const legacyGroup = document.createElement("optgroup");
 legacyGroup.label = "Registro anterior";
 const option = document.createElement("option");
@@ -966,15 +1001,11 @@ select.appendChild(legacyGroup);
 }
 
 document.getElementById("select-item-type").addEventListener("change", (event) => {
-const itemType = event.currentTarget.value;
-const client = document.getElementById("select-cliente").value;
-renderMeasureSelect(itemType, getAssignedMeasure(client, itemType));
 updateVolumePreview();
 });
 
-document.getElementById("select-cliente").addEventListener("change", (event) => {
-const itemType = document.getElementById("select-item-type").value;
-renderMeasureSelect(itemType, getAssignedMeasure(event.currentTarget.value, itemType));
+document.getElementById("select-cliente").addEventListener("change", () => {
+renderMeasureSelect();
 updateVolumePreview();
 });
 
@@ -1140,200 +1171,110 @@ selectEl.appendChild(opt);
 });
 }
 
-function renderClientTypeMeasures(client, itemType) {
-const list = document.getElementById("list-client-type-measures");
-list.innerHTML = "";
-if (!client || !itemType) {
-list.innerHTML = '<li class="list-empty">Selecione um fornecedor e um tipo de item.</li>';
-return;
-}
-
-const measures = state.medidasPorTipo[itemType] || [];
-if (measures.length === 0) {
-list.innerHTML = '<li class="list-empty">Nenhuma medida cadastrada para este tipo.</li>';
-return;
-}
-
-measures.forEach((measure) => {
-const item = document.createElement("li");
-const label = document.createElement("span");
-label.textContent = measure;
-const deleteButton = document.createElement("button");
-deleteButton.type = "button";
-deleteButton.className = "btn-del-item";
-deleteButton.textContent = "Excluir";
-deleteButton.addEventListener("click", () => removeMeasureFromType(itemType, measure));
-item.append(label, deleteButton);
-list.appendChild(item);
-});
-}
-
-function removeMeasureFromType(itemType, measure) {
-const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
-nextMeasuresByType[itemType] = (nextMeasuresByType[itemType] || []).filter((item) => item !== measure);
-const nextClientDefaults = cloneClientTypeMeasureDefaults();
-Object.keys(nextClientDefaults).forEach((client) => {
-if (nextClientDefaults[client][itemType] === measure) delete nextClientDefaults[client][itemType];
-if (Object.keys(nextClientDefaults[client]).length === 0) delete nextClientDefaults[client];
-});
-const nextState = {
-...state,
-medidas: [...new Set(Object.values(nextMeasuresByType).flat())],
-medidasPorTipo: nextMeasuresByType,
-medidasPadraoPorClienteETipo: nextClientDefaults
-};
-if (!saveState(nextState)) return;
-state = nextState;
-renderSelects();
-renderStandardLists();
-showToast("Medida removida deste tipo de item e das atribuições relacionadas.");
-}
-
-function cloneClientTypeMeasureDefaults() {
-const copy = Object.create(null);
-Object.keys(state.medidasPadraoPorClienteETipo).forEach((client) => {
-copy[client] = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo[client]);
-});
-return copy;
-}
-
-function renderClientTypeMeasureOptions() {
+function renderClientMeasures() {
 const clientSelect = document.getElementById("select-measure-client");
-const typeSelect = document.getElementById("select-client-measure-type");
-const measureSelect = document.getElementById("select-client-type-measure");
-const removeButton = document.getElementById("btn-remove-client-measure");
+const measureSelect = document.getElementById("select-client-measure");
+const list = document.getElementById("list-client-measures");
 const status = document.getElementById("client-measure-status");
 const client = clientSelect.value;
-const itemType = typeSelect.value;
-renderClientTypeMeasures(client, itemType);
-fillSelect(clientSelect, state.clientes, "Selecione um fornecedor...", client);
-fillSelect(typeSelect, state.tipos, "Selecione um tipo...", itemType);
 
-const measures = itemType ? state.medidasPorTipo[itemType] || [] : [];
-const assignedMeasure = client && itemType
-? state.medidasPadraoPorClienteETipo[client]?.[itemType] || ""
-: "";
-fillSelect(
-measureSelect,
-measures,
-"Selecione uma medida...",
-assignedMeasure
-);
-measureSelect.disabled = !client || !itemType || measures.length === 0;
-removeButton.classList.toggle("hidden", !assignedMeasure);
+fillSelect(clientSelect, state.clientes, "Selecione um cliente...", client);
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", "");
+measureSelect.disabled = !client || state.medidas.length === 0;
+list.innerHTML = "";
 
-if (!client || !itemType) {
-status.textContent = "Selecione um fornecedor e um tipo de item.";
-} else if (assignedMeasure) {
-status.textContent = `Medida atribuída: ${assignedMeasure}. Você pode selecionar outra e salvar para alterar.`;
-} else if (measures.length > 0) {
-status.textContent = "Nenhuma medida atribuída para esta combinação. Escolha uma e atribua.";
-} else {
-status.textContent = "Nenhuma medida cadastrada para este tipo. Adicione uma abaixo.";
-}
+if (!client) {
+status.textContent = "Selecione um cliente para ver as medidas vinculadas.";
+list.innerHTML = '<li class="list-empty">Nenhum cliente selecionado.</li>';
+return;
 }
 
-document.getElementById("select-measure-client").addEventListener("change", renderClientTypeMeasureOptions);
-document.getElementById("select-client-measure-type").addEventListener("change", renderClientTypeMeasureOptions);
-
-function saveClientTypeMeasure(client, itemType, measure, addMeasure) {
-if (!client || !itemType || !measure) {
-showToast("Selecione fornecedor, tipo de item e medida.");
-return false;
-}
-if (!state.clientes.includes(client) || !state.tipos.includes(itemType)) {
-showToast("O fornecedor ou tipo de item selecionado não está cadastrado.");
-return false;
+const measures = state.medidasPorCliente[client] || [];
+if (measures.length === 0) {
+status.textContent = "Nenhuma medida vinculada a este cliente.";
+list.innerHTML = '<li class="list-empty">Nenhuma medida vinculada.</li>';
+return;
 }
 
-const measures = state.medidasPorTipo[itemType] || [];
-const existingMeasure = measures.find((item) =>
-item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR")
-);
-if (!addMeasure && !measures.includes(measure)) {
-showToast("A medida escolhida não está cadastrada para esse tipo de item.");
-return false;
+status.textContent = `${measures.length} medida(s) vinculada(s) a ${client}.`;
+measures.forEach((measure) => {
+const li = document.createElement("li");
+const label = document.createElement("span");
+label.textContent = measure;
+const button = document.createElement("button");
+button.type = "button";
+button.className = "btn-del-item";
+button.textContent = "Remover";
+button.addEventListener("click", () => removeClientMeasure(client, measure));
+li.append(label, button);
+list.appendChild(li);
+});
 }
-const assignedMeasure = existingMeasure || measure;
-const previousMeasure = getAssignedMeasure(client, itemType);
-const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
-if (addMeasure && !existingMeasure) nextMeasuresByType[itemType] = [...measures, measure];
-const nextClientDefaults = cloneClientTypeMeasureDefaults();
-const clientDefaults = Object.assign(
-Object.create(null),
-nextClientDefaults[client] || {}
-);
-clientDefaults[itemType] = assignedMeasure;
-nextClientDefaults[client] = clientDefaults;
-const nextState = {
-...state,
-medidas: addMeasure && !existingMeasure
-? [...new Set([...state.medidas, measure])]
-: state.medidas,
-medidasPorTipo: nextMeasuresByType,
-medidasPadraoPorClienteETipo: nextClientDefaults
-};
+
+function removeClientMeasure(client, measure) {
+const measures = (state.medidasPorCliente[client] || []).filter((item) => item !== measure);
+const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+if (measures.length) nextByClient[client] = measures;
+else delete nextByClient[client];
+const nextState = { ...state, medidasPorCliente: nextByClient };
 if (!saveState(nextState)) return;
 state = nextState;
-
-const formClient = document.getElementById("select-cliente").value;
-const formItemType = document.getElementById("select-item-type").value;
-const formMeasure = document.getElementById("select-medida").value;
-if (formClient === client && formItemType === itemType &&
-(!formMeasure || formMeasure === previousMeasure)) {
-renderMeasureSelect(itemType, assignedMeasure);
-updateVolumePreview();
-}
-renderClientTypeMeasureOptions();
-showToast(addMeasure && !existingMeasure
-? `"${assignedMeasure}" adicionada e atribuída a ${client} — ${itemType}.`
-: `"${assignedMeasure}" atribuída a ${client} — ${itemType}.`);
-return true;
+renderClientMeasures();
+renderMeasureSelect(document.getElementById("select-medida").value, Boolean(document.getElementById("edit-id").value));
+showToast(`Medida removida do cliente ${client}.`);
 }
 
-document.getElementById("form-client-type-measure").addEventListener("submit", (event) => {
+document.getElementById("select-measure-client").addEventListener("change", renderClientMeasures);
+document.getElementById("form-client-measures").addEventListener("submit", (event) => {
 event.preventDefault();
 const client = document.getElementById("select-measure-client").value;
-const itemType = document.getElementById("select-client-measure-type").value;
-const measure = document.getElementById("select-client-type-measure").value;
-saveClientTypeMeasure(client, itemType, measure, false);
-});
-
-document.getElementById("form-add-client-type-measure").addEventListener("submit", (event) => {
-event.preventDefault();
-const client = document.getElementById("select-measure-client").value;
-const itemType = document.getElementById("select-client-measure-type").value;
-const input = document.getElementById("input-new-client-type-measure");
-if (saveClientTypeMeasure(client, itemType, input.value.trim(), true)) input.value = "";
-});
-
-document.getElementById("btn-remove-client-measure").addEventListener("click", () => {
-const client = document.getElementById("select-measure-client").value;
-const itemType = document.getElementById("select-client-measure-type").value;
-const previousMeasure = getAssignedMeasure(client, itemType);
-if (!previousMeasure) return;
-
-const nextClientDefaults = cloneClientTypeMeasureDefaults();
-delete nextClientDefaults[client][itemType];
-if (Object.keys(nextClientDefaults[client]).length === 0) delete nextClientDefaults[client];
-const nextState = { ...state, medidasPadraoPorClienteETipo: nextClientDefaults };
+const measure = document.getElementById("select-client-measure").value;
+if (!client || !measure) {
+showToast("Selecione um cliente e uma medida.");
+return;
+}
+const measures = state.medidasPorCliente[client] || [];
+if (measures.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))) {
+showToast("Esta medida já está vinculada ao cliente.");
+return;
+}
+const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+nextByClient[client] = [...measures, measure];
+const nextState = { ...state, medidasPorCliente: nextByClient };
 if (!saveState(nextState)) return;
 state = nextState;
-
-if (document.getElementById("select-cliente").value === client &&
-document.getElementById("select-item-type").value === itemType &&
-document.getElementById("select-medida").value === previousMeasure) {
-renderMeasureSelect(itemType);
+renderClientMeasures();
+if (document.getElementById("select-cliente").value === client) {
+renderMeasureSelect(measure);
 updateVolumePreview();
 }
-renderClientTypeMeasureOptions();
-showToast(`Atribuição removida de ${client} — ${itemType}.`);
+showToast(`Medida vinculada ao cliente ${client}.`);
+});
+
+document.getElementById("form-add-measure").addEventListener("submit", (event) => {
+event.preventDefault();
+const input = document.getElementById("input-new-measure");
+const measure = input.value.trim();
+if (!measure) return;
+if (state.medidas.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))) {
+showToast("Esta medida já está cadastrada.");
+return;
+}
+const nextState = { ...state, medidas: [...state.medidas, measure] };
+if (!saveState(nextState)) return;
+state = nextState;
+input.value = "";
+renderStandardLists();
+renderClientMeasures();
+renderMeasureSelect(measure);
+showToast(`Medida "${measure}" cadastrada.`);
 });
 
 function renderStandardLists() {
 renderList("clientes", "list-clientes");
 renderList("tipos", "list-tipos");
-renderClientTypeMeasureOptions();
+renderList("medidas", "list-medidas");
+renderClientMeasures();
 renderInventoryItems();
 }
 
@@ -1408,8 +1349,32 @@ btn.type = "button";
 btn.className = "btn-del-item";
 btn.textContent = "Excluir";
 btn.addEventListener("click", () => {
+if (key === "medidas") {
+const measure = state.medidas[index];
+if (window.confirm(`Excluir a medida "${measure}" dos cadastros?`)) {
+const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+Object.keys(nextByClient).forEach((client) => {
+const remaining = nextByClient[client].filter((item) => item !== measure);
+if (remaining.length) nextByClient[client] = remaining;
+else delete nextByClient[client];
+});
+const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
+Object.keys(nextMeasuresByType).forEach((itemType) => {
+nextMeasuresByType[itemType] = nextMeasuresByType[itemType].filter((item) => item !== measure);
+});
+state.medidas.splice(index, 1);
+const nextState = {
+...state,
+medidasPorCliente: nextByClient,
+medidasPorTipo: nextMeasuresByType
+};
+if (!saveState(nextState)) return;
+state = nextState;
+}
+} else {
 state[key].splice(index, 1);
 saveState();
+}
 renderSelects();
 renderStandardLists();
 showToast("Item removido dos cadastros.");
@@ -1468,14 +1433,14 @@ renderDashboard();
 showToast("Item de estoque excluído.");
 }
 
-document.getElementById("form-item-estoque").addEventListener("submit", (event) => {
+document.getElementById("form-mercadoria").addEventListener("submit", (event) => {
 event.preventDefault();
 const item = {
 id: createEntryId("item"),
-nome: document.getElementById("item-nome").value.trim(),
-categoria: document.getElementById("item-categoria").value,
-unidade: document.getElementById("item-unidade").value.trim(),
-medida: document.getElementById("item-medida").value.trim()
+nome: document.getElementById("mercadoria-nome").value.trim(),
+categoria: document.getElementById("mercadoria-categoria").value,
+unidade: document.getElementById("mercadoria-unidade").value.trim(),
+medida: document.getElementById("mercadoria-medida").value.trim()
 };
 const duplicate = state.itensEstoque.some((existing) =>
 Boolean(item.nome || item.categoria || item.medida || item.unidade) &&
@@ -1490,19 +1455,24 @@ return;
 }
 
 const items = [...state.itensEstoque, item];
-if (!saveState({ ...state, itensEstoque: items })) return;
-state.itensEstoque = items;
+const tipos = state.tipos.some((tipo) => tipo.toLocaleLowerCase("pt-BR") === item.nome.toLocaleLowerCase("pt-BR"))
+? state.tipos
+: [...state.tipos, item.nome];
+if (!saveState({ ...state, itensEstoque: items, tipos })) return;
+state = { ...state, itensEstoque: items, tipos };
 event.currentTarget.reset();
+renderSelects();
 renderInventoryItems();
 renderDashboard();
-showToast("Item de estoque cadastrado.");
+renderStandardLists();
+showToast("Mercadoria cadastrada.");
 });
 
 // Add Standard Forms
 document.querySelectorAll(".add-standard-form").forEach((form) => {
 form.addEventListener("submit", (e) => {
 e.preventDefault();
-if (form.id === "form-add-client-type-measure") return;
+if (form.id === "form-add-measure") return;
 const listKey = form.dataset.list;
 const input = form.querySelector("input");
 const val = input.value.trim();
@@ -1529,32 +1499,24 @@ document.querySelectorAll(".btn-quick-add").forEach((btn) => {
 btn.addEventListener("click", () => {
 const target = btn.dataset.target;
 if (target === "medidas") {
-const itemType = document.getElementById("select-item-type").value;
-if (!itemType) {
-showToast("Selecione um tipo de item antes de adicionar uma medida.");
-return;
-}
 const novo = prompt("Nova Medida (ex: 1,10 x 0,07 x 0,019):");
 if (!novo || !novo.trim()) return;
 const clean = novo.trim();
-const measures = state.medidasPorTipo[itemType] || [];
-if (measures.some((measure) => measure.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"))) {
-showToast("Esta medida já está cadastrada para este tipo de item.");
+if (state.medidas.some((measure) => measure.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"))) {
+showToast("Esta medida já está cadastrada.");
 return;
 }
-const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
-nextMeasuresByType[itemType] = [...measures, clean];
 const nextState = {
 ...state,
-medidas: [...new Set(Object.values(nextMeasuresByType).flat())],
-medidasPorTipo: nextMeasuresByType
+medidas: [...state.medidas, clean]
 };
 if (!saveState(nextState)) return;
 state = nextState;
-renderClientTypeMeasureOptions();
-renderMeasureSelect(itemType, clean);
+renderClientMeasures();
+renderStandardLists();
+renderMeasureSelect(clean);
 updateVolumePreview();
-showToast(`"${clean}" selecionada para ${itemType}.`);
+showToast(`"${clean}" selecionada.`);
 return;
 }
 
@@ -1579,13 +1541,7 @@ renderSelects();
 renderStandardLists();
 }
 document.getElementById(selectIds[target]).value = clean;
-const selectedClient = document.getElementById("select-cliente").value;
-const selectedItemType = document.getElementById("select-item-type").value;
-if (target === "tipos") {
-renderMeasureSelect(clean, getAssignedMeasure(selectedClient, clean));
-} else if (target === "clientes") {
-renderMeasureSelect(selectedItemType, getAssignedMeasure(clean, selectedItemType));
-}
+renderMeasureSelect(document.getElementById("select-medida").value, Boolean(document.getElementById("edit-id").value));
 updateVolumePreview();
 showToast(`"${clean}" selecionado!`);
 });
