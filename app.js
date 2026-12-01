@@ -5,7 +5,7 @@ const BOX_MODEL_VALUE_PREFIX = "box-model:";
 const BOX_ENTRY_VALUE_PREFIX = "box-entry:";
 const LEGACY_TYPE_VALUE_PREFIX = "legacy-type:";
 const BOX_NUMBERS = Array.from({ length: 36 }, (_, index) => index + 1);
-const IMPORTED_CSV_DATA_VERSION = 5;
+const IMPORTED_CSV_DATA_VERSION = 6;
 const RESTORED_CATALOG_CLIENTS = [
 "ARIELLE",
 "BRASKEM",
@@ -66,7 +66,7 @@ const RESTORED_CATALOG_MEASURES = [
 "3x0,25x0,019",
 "3x0,3x0,019"
 ];
-const CLIENT_MEASURE_PRESETS = [
+const LEGACY_CLIENT_MEASURE_PRESETS_TO_REMOVE = [
 { client: "ARIELLE", itemType: "Barrote", measure: "2,4x0,07x0,035" },
 { client: "BRASKEM", itemType: "Pallet", measure: "1,1 x 1,1" },
 { client: "BRASKEM", itemType: "Régua", measure: "1,1x0,07x0,019" },
@@ -264,8 +264,9 @@ function applyImportedCsvData(sourceState) {
 if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) return sourceState;
 
 const imported = IMPORTED_CSV_DATA;
-
 const nextMeasuresByType = Object.create(null);
+const restoreCatalog = sourceState.bundledDataVersion < 5;
+if (restoreCatalog) {
 const itemTypes = new Set([
 ...Object.keys(sourceState.medidasPorTipo),
 ...sourceState.tipos,
@@ -274,23 +275,51 @@ imported.itemType
 itemTypes.forEach((itemType) => {
 nextMeasuresByType[itemType] = [...RESTORED_CATALOG_MEASURES];
 });
-
-const measuresByClientAndType = Object.create(null);
-const defaultMeasuresByClientAndType = Object.create(null);
-const measuresByClient = Object.create(null);
-CLIENT_MEASURE_PRESETS.forEach(({ client, itemType, measure }) => {
-const clientTypes = measuresByClientAndType[client] || Object.create(null);
-clientTypes[itemType] = [...new Set([...(clientTypes[itemType] || []), measure])];
-measuresByClientAndType[client] = clientTypes;
-
-const clientDefaults = defaultMeasuresByClientAndType[client] || Object.create(null);
-if (!clientDefaults[itemType]) clientDefaults[itemType] = measure;
-defaultMeasuresByClientAndType[client] = clientDefaults;
-
-const clientMeasures = measuresByClient[client] || [];
-if (!clientMeasures.includes(measure)) clientMeasures.push(measure);
-measuresByClient[client] = clientMeasures;
+} else {
+Object.keys(sourceState.medidasPorTipo).forEach((itemType) => {
+nextMeasuresByType[itemType] = [...sourceState.medidasPorTipo[itemType]];
 });
+}
+
+const measuresByClientAndType = cloneMeasuresByClientAndType(sourceState.medidasPorClienteETipo);
+const defaultMeasuresByClientAndType = cloneClientTypeDefaults(sourceState.medidasPadraoPorClienteETipo);
+if (sourceState.bundledDataVersion >= 5) {
+LEGACY_CLIENT_MEASURE_PRESETS_TO_REMOVE.forEach(({ client, itemType, measure }) => {
+const clientTypes = measuresByClientAndType[client];
+if (clientTypes && clientTypes[itemType]) {
+const remainingMeasures = clientTypes[itemType].filter((assignedMeasure) => assignedMeasure !== measure);
+if (remainingMeasures.length > 0) clientTypes[itemType] = remainingMeasures;
+else delete clientTypes[itemType];
+if (Object.keys(clientTypes).length === 0) delete measuresByClientAndType[client];
+}
+
+const clientDefaults = defaultMeasuresByClientAndType[client];
+if (clientDefaults && clientDefaults[itemType] === measure) {
+delete clientDefaults[itemType];
+if (Object.keys(clientDefaults).length === 0) delete defaultMeasuresByClientAndType[client];
+}
+});
+}
+
+Object.keys(measuresByClientAndType).forEach((client) => {
+Object.keys(measuresByClientAndType[client]).forEach((itemType) => {
+const assignedMeasures = measuresByClientAndType[client][itemType]
+.filter((measure) => (nextMeasuresByType[itemType] || []).includes(measure));
+if (assignedMeasures.length > 0) measuresByClientAndType[client][itemType] = assignedMeasures;
+else delete measuresByClientAndType[client][itemType];
+
+const clientDefaults = defaultMeasuresByClientAndType[client];
+if (clientDefaults && !assignedMeasures.includes(clientDefaults[itemType])) {
+delete clientDefaults[itemType];
+}
+});
+if (Object.keys(measuresByClientAndType[client]).length === 0) delete measuresByClientAndType[client];
+});
+
+Object.keys(defaultMeasuresByClientAndType).forEach((client) => {
+if (Object.keys(defaultMeasuresByClientAndType[client]).length === 0) delete defaultMeasuresByClientAndType[client];
+});
+const measuresByClient = getMeasuresByClient(measuresByClientAndType);
 
 const recordAlreadyImported = sourceState.registros.some((record) =>
 record.cliente === imported.record.cliente &&
@@ -313,11 +342,11 @@ nextRecords.unshift({ ...imported.record, id: recordId });
 
 return {
 ...sourceState,
-clientes: [...RESTORED_CATALOG_CLIENTS],
+clientes: restoreCatalog ? [...RESTORED_CATALOG_CLIENTS] : [...sourceState.clientes],
 tipos: sourceState.tipos.includes(imported.itemType)
 ? [...sourceState.tipos]
 : [...sourceState.tipos, imported.itemType],
-medidas: [...RESTORED_CATALOG_MEASURES],
+medidas: restoreCatalog ? [...RESTORED_CATALOG_MEASURES] : [...sourceState.medidas],
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: defaultMeasuresByClientAndType,
 medidasPorClienteETipo: measuresByClientAndType,
@@ -550,7 +579,7 @@ Object.keys(sourceClientDefaults[client]).every((type) =>
 typeof sourceClientDefaults[client][type] === "string"
 )
 )) {
-throw new Error("As medidas padrão por fornecedor e tipo de item são inválidas.");
+throw new Error("As medidas padrão por cliente e tipo de item são inválidas.");
 }
 Object.keys(sourceClientDefaults).forEach((client) => {
 const typeDefaults = Object.create(null);
