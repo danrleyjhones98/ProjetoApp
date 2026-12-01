@@ -5,7 +5,7 @@ const BOX_MODEL_VALUE_PREFIX = "box-model:";
 const BOX_ENTRY_VALUE_PREFIX = "box-entry:";
 const LEGACY_TYPE_VALUE_PREFIX = "legacy-type:";
 const BOX_NUMBERS = Array.from({ length: 36 }, (_, index) => index + 1);
-const IMPORTED_CSV_DATA_VERSION = 3;
+const IMPORTED_CSV_DATA_VERSION = 4;
 const RESTORED_CATALOG_CLIENTS = [
 "ARIELLE",
 "BRASKEM",
@@ -206,54 +206,47 @@ function applyImportedCsvData(sourceState) {
 if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) return sourceState;
 
 const imported = IMPORTED_CSV_DATA;
+const findCatalogValue = (catalog, value) =>
+catalog.find((item) => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
+
 const nextMeasuresByType = Object.create(null);
-Object.keys(sourceState.medidasPorTipo).forEach((itemType) => {
-nextMeasuresByType[itemType] = [...sourceState.medidasPorTipo[itemType]];
-});
-const catalogMeasures = [imported.measure, ...RESTORED_CATALOG_MEASURES];
-const nextMeasures = [...sourceState.medidas];
-const hasCatalogValue = (values, value) =>
-values.some((item) => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
-catalogMeasures.forEach((measure) => {
-if (!hasCatalogValue(nextMeasures, measure)) nextMeasures.push(measure);
-sourceState.tipos.forEach((itemType) => {
-const typeMeasures = nextMeasuresByType[itemType] || [];
-if (!hasCatalogValue(typeMeasures, measure)) typeMeasures.push(measure);
-nextMeasuresByType[itemType] = typeMeasures;
-});
-});
-if (!nextMeasuresByType[imported.itemType]) nextMeasuresByType[imported.itemType] = [];
-if (!hasCatalogValue(nextMeasuresByType[imported.itemType], imported.measure)) {
-nextMeasuresByType[imported.itemType].push(imported.measure);
-}
-
-const nextClients = [...sourceState.clientes];
-[imported.client, ...RESTORED_CATALOG_CLIENTS].forEach((client) => {
-if (!hasCatalogValue(nextClients, client)) nextClients.push(client);
+const itemTypes = new Set([
+...Object.keys(sourceState.medidasPorTipo),
+...sourceState.tipos,
+imported.itemType
+]);
+itemTypes.forEach((itemType) => {
+nextMeasuresByType[itemType] = [...RESTORED_CATALOG_MEASURES];
 });
 
-const nextClientDefaults = Object.create(null);
+const retainedClientDefaults = Object.create(null);
 Object.keys(sourceState.medidasPadraoPorClienteETipo).forEach((client) => {
-nextClientDefaults[client] = Object.assign(
-Object.create(null),
-sourceState.medidasPadraoPorClienteETipo[client]
+const canonicalClient = findCatalogValue(RESTORED_CATALOG_CLIENTS, client);
+if (!canonicalClient) return;
+const typeDefaults = retainedClientDefaults[canonicalClient] || Object.create(null);
+Object.keys(sourceState.medidasPadraoPorClienteETipo[client]).forEach((itemType) => {
+const measure = findCatalogValue(
+RESTORED_CATALOG_MEASURES,
+sourceState.medidasPadraoPorClienteETipo[client][itemType]
 );
+if (measure) typeDefaults[itemType] = measure;
 });
-const clientDefaults = Object.assign(
-Object.create(null),
-nextClientDefaults[imported.client] || {}
-);
-if (!clientDefaults[imported.itemType]) clientDefaults[imported.itemType] = imported.measure;
-nextClientDefaults[imported.client] = clientDefaults;
+if (Object.keys(typeDefaults).length > 0) retainedClientDefaults[canonicalClient] = typeDefaults;
+});
 
-const nextMeasuresByClient = Object.create(null);
+const retainedMeasuresByClient = Object.create(null);
 Object.keys(sourceState.medidasPorCliente || {}).forEach((client) => {
-nextMeasuresByClient[client] = [...sourceState.medidasPorCliente[client]];
-});
-const clientMeasures = nextMeasuresByClient[imported.client] || [];
-if (!clientMeasures.includes(imported.measure)) {
-nextMeasuresByClient[imported.client] = [...clientMeasures, imported.measure];
+const canonicalClient = findCatalogValue(RESTORED_CATALOG_CLIENTS, client);
+if (!canonicalClient) return;
+const measures = RESTORED_CATALOG_MEASURES.filter((measure) =>
+sourceState.medidasPorCliente[client].some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))
+);
+if (measures.length > 0) {
+retainedMeasuresByClient[canonicalClient] = [
+...new Set([...(retainedMeasuresByClient[canonicalClient] || []), ...measures])
+];
 }
+});
 
 const recordAlreadyImported = sourceState.registros.some((record) =>
 record.cliente === imported.record.cliente &&
@@ -276,14 +269,14 @@ nextRecords.unshift({ ...imported.record, id: recordId });
 
 return {
 ...sourceState,
-clientes: nextClients,
+clientes: [...RESTORED_CATALOG_CLIENTS],
 tipos: sourceState.tipos.includes(imported.itemType)
 ? [...sourceState.tipos]
 : [...sourceState.tipos, imported.itemType],
-medidas: nextMeasures,
+medidas: [...RESTORED_CATALOG_MEASURES],
 medidasPorTipo: nextMeasuresByType,
-medidasPadraoPorClienteETipo: nextClientDefaults,
-medidasPorCliente: nextMeasuresByClient,
+medidasPadraoPorClienteETipo: retainedClientDefaults,
+medidasPorCliente: retainedMeasuresByClient,
 registros: nextRecords,
 bundledDataVersion: IMPORTED_CSV_DATA_VERSION
 };
