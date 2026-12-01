@@ -831,6 +831,13 @@ const iso = brMatch
 return isValidISODate(iso) ? iso : "";
 }
 
+function formatDateInput(value) {
+const digits = String(value || "").replace(/\D/g, "").slice(0, 8);
+if (digits.length <= 2) return digits;
+if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
 function formatDateBR(iso) {
 if (!iso) return "";
 const [y, m, d] = iso.split("-");
@@ -1134,20 +1141,40 @@ document.getElementById("select-medida").addEventListener("change", updateVolume
 
 const inputReceiptDate = document.getElementById("input-data-recebimento");
 const receiptDatePicker = document.getElementById("input-data-recebimento-picker");
+const inputConferenceDate = document.getElementById("input-data");
+const conferenceDatePicker = document.getElementById("input-data-picker");
 
-inputReceiptDate.addEventListener("input", () => {
-const receiptDate = parseReceiptDate(inputReceiptDate.value);
-receiptDatePicker.value = receiptDate;
+function bindDateEntry(input, picker, button) {
+input.addEventListener("input", () => {
+input.value = formatDateInput(input.value);
+picker.value = parseReceiptDate(input.value);
 });
 
-inputReceiptDate.addEventListener("blur", () => {
-const receiptDate = parseReceiptDate(inputReceiptDate.value);
-if (receiptDate) inputReceiptDate.value = formatDateBR(receiptDate);
+input.addEventListener("blur", () => {
+const date = parseReceiptDate(input.value);
+if (date) input.value = formatDateBR(date);
 });
 
-receiptDatePicker.addEventListener("change", () => {
-inputReceiptDate.value = receiptDatePicker.value ? formatDateBR(receiptDatePicker.value) : "";
+picker.addEventListener("change", () => {
+input.value = picker.value ? formatDateBR(picker.value) : "";
 });
+
+button.addEventListener("click", () => {
+if (typeof picker.showPicker === "function") picker.showPicker();
+else picker.click();
+});
+}
+
+bindDateEntry(
+inputReceiptDate,
+receiptDatePicker,
+document.getElementById("btn-data-recebimento-picker")
+);
+bindDateEntry(
+inputConferenceDate,
+conferenceDatePicker,
+document.getElementById("btn-data-picker")
+);
 
 function renderInventorySelects(selectedItemId = document.getElementById("mov-item").value) {
 const select = document.getElementById("mov-item");
@@ -1712,6 +1739,11 @@ if (!isValidISODate(receiptDate) || receiptDate > getTodayISO()) {
 showToast("Informe uma data de chegada válida no formato DD/MM/AAAA, que não seja futura.");
 return;
 }
+const conferenceDate = parseReceiptDate(inputConferenceDate.value);
+if (!isValidISODate(conferenceDate)) {
+showToast("Informe uma data de conferência válida no formato DD/MM/AAAA.");
+return;
+}
 const record = {
 id: editId || (selectedBox ? createEntryId("box-record") : String(Date.now())),
 cliente: document.getElementById("select-cliente").value,
@@ -1725,7 +1757,7 @@ qtdColunasPorPacote: packageColumns
 } : {}),
 qtdTotalContada: totalQuantity || 0,
 dataRecebimento: receiptDate,
-dataConferencia: document.getElementById("input-data").value,
+dataConferencia: conferenceDate,
 conferente: document.getElementById("input-conferente").value.trim(),
 ...(selectedBox ? {
 boxId: selectedBox.id,
@@ -1772,7 +1804,8 @@ manualTotalOverride = false;
 legacyBoxQuantityWithoutPackages = false;
 totalModeTag.textContent = "Auto";
 totalModeTag.className = "tag-auto";
-document.getElementById("input-data").value = getTodayISO();
+inputConferenceDate.value = formatDateBR(getTodayISO());
+conferenceDatePicker.value = getTodayISO();
 document.getElementById("input-conferente").value = "";
 inputReceiptDate.value = "";
 receiptDatePicker.value = "";
@@ -1973,7 +2006,8 @@ inputColunasPacote.value = r.qtdColunasPorPacote || "";
 inputUnidPacote.readOnly = Boolean(r.qtdLinhasPorPacote && r.qtdColunasPorPacote);
 inputTotal.value = r.qtdTotalContada;
 updateVolumePreview();
-document.getElementById("input-data").value = r.dataConferencia;
+inputConferenceDate.value = formatDateBR(r.dataConferencia);
+conferenceDatePicker.value = r.dataConferencia;
 document.getElementById("input-conferente").value = r.conferente || "";
 inputReceiptDate.value = r.dataRecebimento ? formatDateBR(r.dataRecebimento) : "";
 receiptDatePicker.value = r.dataRecebimento || "";
@@ -2321,7 +2355,8 @@ showToast("Modo offline indisponível. Abra pelo endereço HTTPS ou localhost.")
 }
 
 // Init
-document.getElementById("input-data").value = getTodayISO();
+inputConferenceDate.value = formatDateBR(getTodayISO());
+conferenceDatePicker.value = getTodayISO();
 receiptDatePicker.max = getTodayISO();
 document.getElementById("mov-data").value = getTodayISO();
 document.getElementById("valor-data").value = getTodayISO();

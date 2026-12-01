@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=30" />
+    <link rel="stylesheet" href="./style.css?v=31" />
 </head>
 
 <body>
@@ -159,8 +159,14 @@
                         <div class="date-entry-controls">
                             <input type="text" id="input-data-recebimento" inputmode="numeric" maxlength="10"
                                 placeholder="DD/MM/AAAA" autocomplete="off" required />
-                            <input type="date" id="input-data-recebimento-picker"
-                                aria-label="Selecionar data de chegada no calendário" />
+                            <button type="button" id="btn-data-recebimento-picker" class="btn-date-picker"
+                                aria-label="Abrir calendário da data de chegada" title="Selecionar no calendário">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M7 2v4m10-4v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm2 9h3m3 0h3m-9 4h3m3 0h3" />
+                                </svg>
+                            </button>
+                            <input type="date" id="input-data-recebimento-picker" class="date-picker-input"
+                                tabindex="-1" aria-hidden="true" />
                         </div>
                         <small class="hint">Digite a data como DD/MM/AAAA ou selecione pelo calendário. O tempo desde
                             a chegada é calculado automaticamente.</small>
@@ -168,7 +174,19 @@
 
                     <div class="form-group">
                         <label for="input-data">Data da conferência diária *</label>
-                        <input type="date" id="input-data" required />
+                        <div class="date-entry-controls">
+                            <input type="text" id="input-data" inputmode="numeric" maxlength="10"
+                                placeholder="DD/MM/AAAA" autocomplete="off" required />
+                            <button type="button" id="btn-data-picker" class="btn-date-picker"
+                                aria-label="Abrir calendário da data da conferência" title="Selecionar no calendário">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M7 2v4m10-4v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm2 9h3m3 0h3m-9 4h3m3 0h3" />
+                                </svg>
+                            </button>
+                            <input type="date" id="input-data-picker" class="date-picker-input"
+                                tabindex="-1" aria-hidden="true" />
+                        </div>
+                        <small class="hint">Digite DD/MM/AAAA ou selecione no calendário.</small>
                     </div>
 
                     <div class="form-group">
@@ -617,7 +635,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=30"></script>
+    <script src="./app.js?v=31"></script>
 </body>
 
 </html>

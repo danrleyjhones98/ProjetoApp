@@ -275,12 +275,50 @@ gap: 8px;
 
 .date-entry-controls {
 display: grid;
-grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+grid-template-columns: minmax(0, 1fr) 46px;
+align-items: center;
 gap: 8px;
+position: relative;
 }
 
 .date-entry-controls input {
 min-width: 0;
+}
+
+.btn-date-picker {
+min-width: 46px;
+min-height: 46px;
+border: 1px solid var(--border);
+border-radius: 8px;
+background: #f9fafb;
+color: var(--brand-ink);
+font-size: 1.35rem;
+cursor: pointer;
+}
+
+.btn-date-picker:active {
+background: #f3f4f6;
+}
+
+.btn-date-picker svg {
+width: 20px;
+height: 20px;
+fill: none;
+stroke: currentColor;
+stroke-width: 1.8;
+stroke-linecap: round;
+stroke-linejoin: round;
+vertical-align: middle;
+}
+
+.date-entry-controls .date-picker-input {
+position: absolute;
+width: 1px;
+height: 1px;
+padding: 0;
+border: 0;
+opacity: 0;
+pointer-events: none;
 }
 
 .btn-quick-add,
