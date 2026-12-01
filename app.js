@@ -1213,12 +1213,20 @@ combinationsCount++;
 const li = document.createElement("li");
 const label = document.createElement("span");
 label.textContent = `${clientName} · ${typeName} · ${state.medidasPadraoPorClienteETipo[clientName][typeName]}`;
+const actions = document.createElement("div");
+actions.className = "list-actions";
+const editButton = document.createElement("button");
+editButton.type = "button";
+editButton.className = "btn-del-item";
+editButton.textContent = "Editar";
+editButton.addEventListener("click", () => editClientMeasure(clientName, typeName));
 const button = document.createElement("button");
 button.type = "button";
 button.className = "btn-del-item";
 button.textContent = "Remover";
 button.addEventListener("click", () => removeClientMeasure(clientName, typeName));
-li.append(label, button);
+actions.append(editButton, button);
+li.append(label, actions);
 list.appendChild(li);
 });
 });
@@ -1228,6 +1236,21 @@ list.innerHTML = '<li class="list-empty">Nenhuma combinação cadastrada.</li>';
 }
 
 document.getElementById("select-client-measure-type").addEventListener("change", renderClientMeasures);
+
+function editClientMeasure(client, itemType) {
+const clientSelect = document.getElementById("select-measure-client");
+const typeSelect = document.getElementById("select-client-measure-type");
+const measureSelect = document.getElementById("select-client-measure");
+fillSelect(clientSelect, state.clientes, "Selecione um cliente...", client);
+fillSelect(typeSelect, state.tipos, "Selecione um tipo de item...", itemType);
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", state.medidasPadraoPorClienteETipo[client]?.[itemType] || "");
+clientSelect.value = client;
+typeSelect.value = itemType;
+measureSelect.disabled = false;
+renderClientMeasures();
+document.getElementById("form-client-measures").scrollIntoView({ behavior: "smooth", block: "center" });
+showToast("Ajuste os três campos e toque em Atribuir medida.");
+}
 
 function removeClientMeasure(client, itemType) {
 const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
@@ -1298,7 +1321,6 @@ showToast(`Medida "${measure}" cadastrada.`);
 
 function renderStandardLists() {
 renderList("clientes", "list-clientes");
-renderList("tipos", "list-tipos");
 renderList("medidas", "list-medidas");
 renderClientMeasures();
 renderInventoryItems();
@@ -1525,7 +1547,7 @@ list.innerHTML = '<li class="list-empty">Nenhum item de estoque cadastrado.</li>
 state.itensEstoque.forEach((item) => {
 const li = document.createElement("li");
 const description = document.createElement("span");
-description.textContent = `${getCategoryLabel(item.categoria)} · ${getInventoryLabel(item)}`;
+description.textContent = getInventoryLabel(item);
 
 const actions = document.createElement("div");
 actions.className = "list-actions";
@@ -1550,31 +1572,18 @@ renderInventorySelects();
 }
 
 function editInventoryItem(item) {
-const nome = window.prompt("Nome da mercadoria:", item.nome);
+const nome = window.prompt("Nome do tipo de item:", item.nome);
 if (nome === null) return;
 const cleanName = nome.trim();
 if (!cleanName) {
 showToast("Informe o nome da mercadoria.");
 return;
 }
-
-const categoria = window.prompt(
-"Categoria (madeira, pregos, pallet, box ou outro):",
-item.categoria
-);
-if (categoria === null) return;
-const cleanCategory = categoria.trim().toLocaleLowerCase("pt-BR");
-if (!["", "madeira", "pregos", "pallet", "box", "outro"].includes(cleanCategory)) {
-showToast("Categoria inválida.");
-return;
-}
-
 const medida = window.prompt("Medida / descrição:", item.medida || "");
 if (medida === null) return;
 const duplicate = state.itensEstoque.some((existing) =>
 existing.id !== item.id &&
 existing.nome.toLocaleLowerCase("pt-BR") === cleanName.toLocaleLowerCase("pt-BR") &&
-existing.categoria === cleanCategory &&
 (existing.medida || "").toLocaleLowerCase("pt-BR") === medida.trim().toLocaleLowerCase("pt-BR")
 );
 if (duplicate) {
@@ -1585,7 +1594,7 @@ return;
 const oldName = item.nome;
 const items = state.itensEstoque.map((existing) =>
 existing.id === item.id
-? { ...existing, nome: cleanName, categoria: cleanCategory, unidade: "", medida: medida.trim() }
+? { ...existing, nome: cleanName, categoria: "outro", unidade: "", medida: medida.trim() }
 : existing
 );
 const tipos = state.tipos.map((type) => type === oldName ? cleanName : type);
@@ -1637,14 +1646,13 @@ event.preventDefault();
 const item = {
 id: createEntryId("item"),
 nome: document.getElementById("mercadoria-nome").value.trim(),
-categoria: document.getElementById("mercadoria-categoria").value,
+categoria: "outro",
 unidade: "",
 medida: document.getElementById("mercadoria-medida").value.trim()
 };
 const duplicate = state.itensEstoque.some((existing) =>
 Boolean(item.nome || item.categoria || item.medida || item.unidade) &&
 existing.nome.toLocaleLowerCase() === item.nome.toLocaleLowerCase() &&
-existing.categoria === item.categoria &&
 existing.medida.toLocaleLowerCase() === item.medida.toLocaleLowerCase() &&
 existing.unidade.toLocaleLowerCase() === item.unidade.toLocaleLowerCase()
 );
