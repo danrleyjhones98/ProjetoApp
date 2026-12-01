@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=29" />
+    <link rel="stylesheet" href="./style.css?v=30" />
 </head>
 
 <body>
@@ -561,9 +561,10 @@
                 <!-- Tipos de Itens -->
                 <div class="card">
                     <h3>Tipo de Itens</h3>
-                    <p class="hint">Cadastre os tipos usados nas conferências.</p>
+                    <p class="hint">Cadastre somente o nome dos tipos usados nas conferências.</p>
                     <form class="add-standard-form" data-list="tipos">
-                        <input type="text" placeholder="Ex: Régua, Barrote..." required />
+                        <label for="input-new-item-type">Nome do tipo de item</label>
+                        <input type="text" id="input-new-item-type" placeholder="Ex: Régua, Barrote..." required />
                         <button type="submit" class="btn btn-primary btn-sm">Adicionar</button>
                     </form>
                     <h4 class="measure-list-title">Tipos cadastrados</h4>
@@ -616,7 +617,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=29"></script>
+    <script src="./app.js?v=30"></script>
 </body>
 
 </html>
