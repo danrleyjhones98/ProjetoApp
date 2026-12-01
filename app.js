@@ -5,7 +5,67 @@ const BOX_MODEL_VALUE_PREFIX = "box-model:";
 const BOX_ENTRY_VALUE_PREFIX = "box-entry:";
 const LEGACY_TYPE_VALUE_PREFIX = "legacy-type:";
 const BOX_NUMBERS = Array.from({ length: 36 }, (_, index) => index + 1);
-const IMPORTED_CSV_DATA_VERSION = 2;
+const IMPORTED_CSV_DATA_VERSION = 3;
+const RESTORED_CATALOG_CLIENTS = [
+"ARIELLE",
+"BRASKEM",
+"DIVERSOS",
+"ELIANE",
+"ELIZABETH",
+"INTERLANDIA",
+"MACAIBA",
+"MADEREIRA",
+"PBR",
+"POINTER",
+"PREGOS",
+"QUARTZOLIT",
+"REALLY",
+"VEXA"
+];
+const RESTORED_CATALOG_MEASURES = [
+"0,94 x 0,94",
+"1,05 x 1,25",
+"1,05x0,07x0,015",
+"1,05x0,08x0,015",
+"1,05x0,08x0,04",
+"1,05x0,09x0,043",
+"1,1 x 1,1",
+"1,15 x 1,15",
+"1,15x0,075x0,035",
+"1,15x0,07x0,015",
+"1,15x0,07x0,03",
+"1,15x0,07x0,035",
+"1,1x0,075x0,035",
+"1,1x0,07x0,015",
+"1,1x0,07x0,019",
+"1,1x0,07x0,025",
+"1,1x0,08x0,039",
+"1,1x2,2x0,01",
+"1,1x2,2x0,012",
+"1,1x2,2x0,014",
+"1,1x2,2x0,017",
+"1,2 x 1",
+"1,2 x 1,1",
+"1,25 x 1,05",
+"1,25 x 1,1",
+"1,25x0,07x0,015",
+"1,2x0,07x0,015",
+"1,2x0,08x0,04",
+"1,2x0,12x0,04",
+"1,2x1,07x0,015",
+"1,3 x 1,1",
+"1x0,07x0,015",
+"1x0,07x0,019",
+"1x0,07x0,02",
+"1x0,07x0,04",
+"1x0,09x0,043",
+"2,3x0,07x0,015",
+"2,4x0,07x0,035",
+"2,4x0,07x0,07",
+"3x0,15x0,019",
+"3x0,25x0,019",
+"3x0,3x0,019"
+];
 const IMPORTED_CSV_DATA = {
 client: "Cliente Padrão",
 itemType: "Régua",
@@ -100,6 +160,18 @@ measuresByType[type] = [...measures];
 return measuresByType;
 }
 
+function addMeasureToTypes(measuresByType, measure) {
+const nextMeasuresByType = Object.create(null);
+Object.keys(measuresByType).forEach((itemType) => {
+const typeMeasures = [...measuresByType[itemType]];
+if (!typeMeasures.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))) {
+typeMeasures.push(measure);
+}
+nextMeasuresByType[itemType] = typeMeasures;
+});
+return nextMeasuresByType;
+}
+
 function loadState() {
 let raw;
 try {
@@ -138,10 +210,27 @@ const nextMeasuresByType = Object.create(null);
 Object.keys(sourceState.medidasPorTipo).forEach((itemType) => {
 nextMeasuresByType[itemType] = [...sourceState.medidasPorTipo[itemType]];
 });
-const typeMeasures = nextMeasuresByType[imported.itemType] || [];
-if (!typeMeasures.includes(imported.measure)) {
-nextMeasuresByType[imported.itemType] = [...typeMeasures, imported.measure];
+const catalogMeasures = [imported.measure, ...RESTORED_CATALOG_MEASURES];
+const nextMeasures = [...sourceState.medidas];
+const hasCatalogValue = (values, value) =>
+values.some((item) => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
+catalogMeasures.forEach((measure) => {
+if (!hasCatalogValue(nextMeasures, measure)) nextMeasures.push(measure);
+sourceState.tipos.forEach((itemType) => {
+const typeMeasures = nextMeasuresByType[itemType] || [];
+if (!hasCatalogValue(typeMeasures, measure)) typeMeasures.push(measure);
+nextMeasuresByType[itemType] = typeMeasures;
+});
+});
+if (!nextMeasuresByType[imported.itemType]) nextMeasuresByType[imported.itemType] = [];
+if (!hasCatalogValue(nextMeasuresByType[imported.itemType], imported.measure)) {
+nextMeasuresByType[imported.itemType].push(imported.measure);
 }
+
+const nextClients = [...sourceState.clientes];
+[imported.client, ...RESTORED_CATALOG_CLIENTS].forEach((client) => {
+if (!hasCatalogValue(nextClients, client)) nextClients.push(client);
+});
 
 const nextClientDefaults = Object.create(null);
 Object.keys(sourceState.medidasPadraoPorClienteETipo).forEach((client) => {
@@ -187,15 +276,11 @@ nextRecords.unshift({ ...imported.record, id: recordId });
 
 return {
 ...sourceState,
-clientes: sourceState.clientes.includes(imported.client)
-? [...sourceState.clientes]
-: [...sourceState.clientes, imported.client],
+clientes: nextClients,
 tipos: sourceState.tipos.includes(imported.itemType)
 ? [...sourceState.tipos]
 : [...sourceState.tipos, imported.itemType],
-medidas: sourceState.medidas.includes(imported.measure)
-? [...sourceState.medidas]
-: [...sourceState.medidas, imported.measure],
+medidas: nextMeasures,
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: nextClientDefaults,
 medidasPorCliente: nextMeasuresByClient,
@@ -1395,7 +1480,11 @@ if (state.medidas.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toL
 showToast("Esta medida já está cadastrada.");
 return;
 }
-const nextState = { ...state, medidas: [...state.medidas, measure] };
+const nextState = {
+...state,
+medidas: [...state.medidas, measure],
+medidasPorTipo: addMeasureToTypes(state.medidasPorTipo, measure)
+};
 if (!saveState(nextState)) return;
 state = nextState;
 input.value = "";
@@ -1695,7 +1784,8 @@ return;
 }
 const nextState = {
 ...state,
-medidas: [...state.medidas, clean]
+medidas: [...state.medidas, clean],
+medidasPorTipo: addMeasureToTypes(state.medidasPorTipo, clean)
 };
 if (!saveState(nextState)) return;
 state = nextState;
