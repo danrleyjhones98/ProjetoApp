@@ -60,7 +60,8 @@ registros: [],
 movimentacoes: [],
 lancamentosFinanceiros: [],
 itensEstoque: [],
-modelosBox: []
+modelosBox: [],
+receitasProducao: []
 };
 
 let state = loadState();
@@ -86,7 +87,8 @@ registros: [],
 movimentacoes: [],
 lancamentosFinanceiros: [],
 itensEstoque: [],
-modelosBox: []
+modelosBox: [],
+receitasProducao: []
 });
 }
 
@@ -351,6 +353,33 @@ const cashBalanceInCents = financialEntries.reduce((balance, entry) =>
 balance + (entry.operacao === "entrada" ? 1 : -1) * Math.round(Number(entry.valor) * 100), 0);
 if (cashBalanceInCents < 0) throw new Error("O backup contém saídas maiores que as entradas financeiras.");
 
+const productionRecipes = candidate.receitasProducao === undefined ? [] : candidate.receitasProducao;
+if (!Array.isArray(productionRecipes) || !productionRecipes.every((recipe) =>
+recipe &&
+typeof recipe.id === "string" &&
+recipe.id.trim() !== "" &&
+typeof recipe.nome === "string" &&
+recipe.nome.trim() !== "" &&
+typeof recipe.cliente === "string" &&
+Array.isArray(recipe.componentes) &&
+recipe.componentes.length > 0 &&
+recipe.componentes.every((component) =>
+component &&
+typeof component.tipoItem === "string" &&
+typeof component.medida === "string" &&
+typeof component.itemId === "string" &&
+itemIds.has(component.itemId) &&
+Number.isSafeInteger(component.quantidadePorPallet) &&
+component.quantidadePorPallet > 0
+)
+)) {
+throw new Error("Uma ou mais composições de produção são inválidas.");
+}
+const recipeIds = new Set(productionRecipes.map((recipe) => recipe.id));
+if (recipeIds.size !== productionRecipes.length) {
+throw new Error("Há composições de produção com identificadores repetidos.");
+}
+
 const types = candidate.tipos ? [...candidate.tipos] : [...fallback.tipos];
 if (!types.some((type) => type.trim().toLocaleLowerCase("pt-BR") === "pallet")) {
 types.push("Pallet");
@@ -456,7 +485,8 @@ record.boxNumber !== undefined && record.boxId === undefined
 movimentacoes: movements,
 lancamentosFinanceiros: financialEntries,
 itensEstoque: inventoryItems,
-modelosBox: boxModels
+modelosBox: boxModels,
+receitasProducao: productionRecipes
 };
 }
 
@@ -652,7 +682,6 @@ renderTable();
 renderBoxHistory();
 renderDashboard();
 renderMovements();
-renderFinancialEntries();
 } finally {
 applyingRemoteState = false;
 }
@@ -881,18 +910,6 @@ outro: "Outro"
 return labels[category] || category || "Sem categoria";
 }
 
-function formatCurrency(value) {
-return Number(value || 0).toLocaleString("pt-BR", {
-style: "currency",
-currency: "BRL"
-});
-}
-
-function getCashBalanceInCents(entries = state.lancamentosFinanceiros) {
-return entries.reduce((balance, entry) =>
-balance + (entry.operacao === "entrada" ? 1 : -1) * Math.round(Number(entry.valor) * 100), 0);
-}
-
 function getItemBalance(itemId, movements = state.movimentacoes) {
 return movements.reduce((balance, movement) => {
 if (movement.itemId !== itemId) return balance;
@@ -966,6 +983,8 @@ renderConferenceTypeSelect(curTipo);
 renderBoxNameEditSelect();
 renderItemTypeSelect(curItemType);
 renderMeasureSelect(curMedida, Boolean(document.getElementById("edit-id").value));
+renderProductionClientSelect();
+refreshProductionComponentOptions();
 
 fillSelect(filterCliente, state.clientes, "Todos os clientes", curFCliente);
 fillSelect(filterTipo, conferenceTypes, "Todos os itens", curFTipo);
@@ -1195,7 +1214,7 @@ document.getElementById("mov-unit-hint").textContent = item
 ? "Informe a quantidade da movimentação."
 : state.itensEstoque.length
 ? "Selecione o item para informar a quantidade."
-: "Cadastre mercadorias em Cadastros antes de movimentar o estoque.";
+: "Cadastre componentes na aba Produção para movimentar o estoque.";
 }
 
 function fillSelect(selectEl, items, placeholder, selectedValue) {
@@ -1351,6 +1370,8 @@ renderList("clientes", "list-clientes");
 renderList("tipos", "list-tipos");
 renderList("medidas", "list-medidas");
 renderClientMeasures();
+refreshProductionComponentOptions();
+renderProductionRecipes();
 renderInventorySelects();
 }
 
@@ -1505,6 +1526,9 @@ const nextState = {
 clientes: state.clientes.map((item, itemIndex) => itemIndex === index ? nextValue : item),
 medidasPadraoPorClienteETipo: nextDefaults,
 medidasPorCliente: nextByClient,
+receitasProducao: state.receitasProducao.map((recipe) =>
+recipe.cliente === current ? { ...recipe, cliente: nextValue } : recipe
+),
 registros: state.registros.map((record) => record.cliente === current ? { ...record, cliente: nextValue } : record)
 };
 if (!saveState(nextState)) return;
@@ -1527,6 +1551,15 @@ const nextState = {
 tipos: state.tipos.map((item, itemIndex) => itemIndex === index ? nextValue : item),
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: nextDefaults,
+itensEstoque: state.itensEstoque.map((item) =>
+item.nome === current ? { ...item, nome: nextValue } : item
+),
+receitasProducao: state.receitasProducao.map((recipe) => ({
+...recipe,
+componentes: recipe.componentes.map((component) =>
+component.tipoItem === current ? { ...component, tipoItem: nextValue } : component
+)
+})),
 registros: state.registros.map((record) => record.tipoItem === current ? { ...record, tipoItem: nextValue } : record)
 };
 if (!saveState(nextState)) return;
@@ -1553,6 +1586,15 @@ medidas: state.medidas.map((item, itemIndex) => itemIndex === index ? nextValue 
 medidasPorCliente: nextByClient,
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: nextDefaults,
+itensEstoque: state.itensEstoque.map((item) =>
+item.medida === current ? { ...item, medida: nextValue } : item
+),
+receitasProducao: state.receitasProducao.map((recipe) => ({
+...recipe,
+componentes: recipe.componentes.map((component) =>
+component.medida === current ? { ...component, medida: nextValue } : component
+)
+})),
 registros: state.registros.map((record) => record.medida === current ? { ...record, medida: nextValue } : record)
 };
 if (!saveState(nextState)) return;
@@ -1563,6 +1605,7 @@ renderSelects();
 renderStandardLists();
 renderTable();
 renderBoxHistory();
+renderDashboard();
 showToast("Cadastro atualizado.");
 }
 
@@ -2038,6 +2081,241 @@ function createEntryId(prefix) {
 return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function renderProductionClientSelect(selectedClient = document.getElementById("production-client").value) {
+fillSelect(
+document.getElementById("production-client"),
+state.clientes,
+"Selecione um cliente...",
+selectedClient
+);
+}
+
+function getDefaultProductionMeasure(client, itemType) {
+return client && itemType
+? state.medidasPadraoPorClienteETipo[client]?.[itemType] || ""
+: "";
+}
+
+function renderProductionComponentRows(components = [{}]) {
+const container = document.getElementById("production-components");
+container.innerHTML = "";
+const rows = components.length ? components : [{}];
+
+rows.forEach((component) => {
+const row = document.createElement("div");
+row.className = "production-component-row";
+
+const typeLabel = document.createElement("label");
+typeLabel.textContent = "Tipo de item";
+const typeSelect = document.createElement("select");
+typeSelect.setAttribute("aria-label", "Tipo de item do componente");
+typeSelect.required = true;
+fillSelect(typeSelect, state.tipos, "Selecione um tipo...", component.tipoItem || "");
+typeLabel.appendChild(typeSelect);
+
+const measureLabel = document.createElement("label");
+measureLabel.textContent = "Medida";
+const measureSelect = document.createElement("select");
+measureSelect.setAttribute("aria-label", "Medida do componente");
+measureSelect.required = true;
+const initialMeasure = component.medida ||
+getDefaultProductionMeasure(document.getElementById("production-client").value, component.tipoItem);
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", initialMeasure);
+measureLabel.appendChild(measureSelect);
+
+const quantityLabel = document.createElement("label");
+quantityLabel.textContent = "Quantidade por pallet";
+const quantityInput = document.createElement("input");
+quantityInput.type = "number";
+quantityInput.inputMode = "numeric";
+quantityInput.min = "1";
+quantityInput.step = "1";
+quantityInput.required = true;
+quantityInput.value = component.quantidadePorPallet || "";
+quantityInput.setAttribute("aria-label", "Quantidade necessária por pallet");
+quantityLabel.appendChild(quantityInput);
+
+const removeButton = document.createElement("button");
+removeButton.type = "button";
+removeButton.className = "btn btn-ghost btn-sm production-remove-component";
+removeButton.textContent = "Remover";
+removeButton.disabled = rows.length === 1;
+removeButton.addEventListener("click", () => {
+row.remove();
+if (!container.querySelector(".production-component-row")) renderProductionComponentRows();
+});
+
+typeSelect.addEventListener("change", () => {
+const assignedMeasure = getDefaultProductionMeasure(
+document.getElementById("production-client").value,
+typeSelect.value
+);
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", assignedMeasure);
+});
+
+row.append(typeLabel, measureLabel, quantityLabel, removeButton);
+container.appendChild(row);
+});
+}
+
+function refreshProductionComponentOptions() {
+const container = document.getElementById("production-components");
+if (!container) return;
+container.querySelectorAll(".production-component-row").forEach((row) => {
+const typeSelect = row.querySelector("label:nth-child(1) select");
+const measureSelect = row.querySelector("label:nth-child(2) select");
+const currentType = typeSelect.value;
+const currentMeasure = measureSelect.value;
+fillSelect(typeSelect, state.tipos, "Selecione um tipo...", currentType);
+const assignedMeasure = getDefaultProductionMeasure(
+document.getElementById("production-client").value,
+currentType
+);
+const selectedMeasure = state.medidas.includes(currentMeasure) ? currentMeasure : assignedMeasure;
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", selectedMeasure);
+});
+}
+
+function collectProductionComponents() {
+return [...document.querySelectorAll("#production-components .production-component-row")].map((row) => ({
+tipoItem: row.querySelector("label:nth-child(1) select").value,
+medida: row.querySelector("label:nth-child(2) select").value,
+quantidadePorPallet: Number(row.querySelector("label:nth-child(3) input").value)
+}));
+}
+
+function getOrCreateProductionInventoryItem(items, component) {
+const normalizedName = component.tipoItem.trim().toLocaleLowerCase("pt-BR");
+const normalizedMeasure = component.medida.trim().toLocaleLowerCase("pt-BR");
+let item = items.find((candidate) =>
+candidate.nome.trim().toLocaleLowerCase("pt-BR") === normalizedName &&
+(candidate.medida || "").trim().toLocaleLowerCase("pt-BR") === normalizedMeasure
+);
+if (!item) {
+item = {
+id: createEntryId("production-material"),
+nome: component.tipoItem,
+categoria: "outro",
+unidade: "",
+medida: component.medida
+};
+items.push(item);
+}
+return item;
+}
+
+function renderProductionRecipes() {
+const tbody = document.getElementById("tbody-production-recipes");
+if (!tbody) return;
+tbody.innerHTML = "";
+state.receitasProducao.forEach((recipe) => {
+const row = document.createElement("tr");
+const palletCell = document.createElement("td");
+palletCell.textContent = recipe.nome;
+const clientCell = document.createElement("td");
+clientCell.textContent = recipe.cliente;
+const componentsCell = document.createElement("td");
+componentsCell.textContent = recipe.componentes.map((component) =>
+`${component.quantidadePorPallet} × ${component.tipoItem} (${component.medida})`
+).join("; ");
+const actionsCell = document.createElement("td");
+actionsCell.className = "actions-col";
+const editButton = document.createElement("button");
+editButton.type = "button";
+editButton.className = "btn-icon edit";
+editButton.textContent = "Editar";
+editButton.addEventListener("click", () => editProductionRecipe(recipe.id));
+const deleteButton = document.createElement("button");
+deleteButton.type = "button";
+deleteButton.className = "btn-icon delete";
+deleteButton.textContent = "Excluir";
+deleteButton.addEventListener("click", () => deleteProductionRecipe(recipe.id));
+actionsCell.append(editButton, deleteButton);
+row.append(palletCell, clientCell, componentsCell, actionsCell);
+tbody.appendChild(row);
+});
+document.getElementById("empty-production-recipes").classList.toggle("hidden", state.receitasProducao.length > 0);
+}
+
+function getProductionAvailability(recipe) {
+const components = recipe.componentes.map((component) => {
+const available = Math.max(0, getItemBalance(component.itemId));
+return {
+...component,
+available,
+possiblePallets: Math.floor(available / component.quantidadePorPallet)
+};
+});
+return {
+components,
+possiblePallets: Math.min(...components.map((component) => component.possiblePallets))
+};
+}
+
+function renderProductionDashboard() {
+const tbody = document.getElementById("tbody-production-dashboard");
+if (!tbody) return;
+tbody.innerHTML = "";
+state.receitasProducao.forEach((recipe) => {
+const availability = getProductionAvailability(recipe);
+const row = document.createElement("tr");
+const palletCell = document.createElement("td");
+palletCell.textContent = recipe.nome;
+const clientCell = document.createElement("td");
+clientCell.textContent = recipe.cliente;
+const materialsCell = document.createElement("td");
+materialsCell.innerHTML = availability.components.map((component) =>
+`${escapeHTML(component.tipoItem)} (${escapeHTML(component.medida)}): ` +
+`${formatQuantity(component.available)} / ${formatQuantity(component.quantidadePorPallet)}`
+).join("<br>");
+const possibleCell = document.createElement("td");
+possibleCell.className = "num";
+possibleCell.textContent = formatNumber(availability.possiblePallets);
+const statusCell = document.createElement("td");
+const status = document.createElement("span");
+status.className = availability.possiblePallets < 1 ? "production-status low" : "production-status ready";
+status.textContent = availability.possiblePallets < 1 ? "Estoque baixo" : "Pode produzir";
+statusCell.appendChild(status);
+row.append(palletCell, clientCell, materialsCell, possibleCell, statusCell);
+tbody.appendChild(row);
+});
+document.getElementById("empty-production-dashboard").classList.toggle("hidden", state.receitasProducao.length > 0);
+}
+
+function resetProductionForm() {
+document.getElementById("production-recipe-form").reset();
+document.getElementById("production-recipe-id").value = "";
+document.getElementById("production-form-title").textContent = "Cadastrar composição de pallet";
+document.getElementById("btn-save-production").textContent = "Salvar composição";
+document.getElementById("btn-cancel-production-edit").classList.add("hidden");
+renderProductionClientSelect("");
+renderProductionComponentRows();
+}
+
+function editProductionRecipe(recipeId) {
+const recipe = state.receitasProducao.find((entry) => entry.id === recipeId);
+if (!recipe) return;
+document.getElementById("production-recipe-id").value = recipe.id;
+document.getElementById("production-pallet-name").value = recipe.nome;
+renderProductionClientSelect(recipe.cliente);
+renderProductionComponentRows(recipe.componentes);
+document.getElementById("production-form-title").textContent = `Editando ${recipe.nome}`;
+document.getElementById("btn-save-production").textContent = "Atualizar composição";
+document.getElementById("btn-cancel-production-edit").classList.remove("hidden");
+document.getElementById("production-recipe-form").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function deleteProductionRecipe(recipeId) {
+const recipe = state.receitasProducao.find((entry) => entry.id === recipeId);
+if (!recipe || !window.confirm(`Excluir a composição de "${recipe.nome}"?`)) return;
+const recipes = state.receitasProducao.filter((entry) => entry.id !== recipeId);
+if (!saveState({ ...state, receitasProducao: recipes })) return;
+state.receitasProducao = recipes;
+renderProductionRecipes();
+renderProductionDashboard();
+showToast("Composição removida. Os registros de estoque foram mantidos.");
+}
+
 function renderDashboard() {
 const summary = getStockSummary();
 document.getElementById("dash-entradas").textContent = formatNumber(
@@ -2065,6 +2343,7 @@ tbody.innerHTML = summary.map((row) => `
 </tr>
 `).join("");
 document.getElementById("empty-stock").classList.toggle("hidden", summary.length > 0);
+renderProductionDashboard();
 }
 
 function renderMovements() {
@@ -2090,36 +2369,6 @@ button.addEventListener("click", () => deleteMovement(button.dataset.id));
 });
 }
 
-function renderFinancialEntries() {
-const entries = state.lancamentosFinanceiros;
-const receivedCents = entries.reduce((total, entry) =>
-total + (entry.operacao === "entrada" ? Math.round(Number(entry.valor) * 100) : 0), 0);
-const paidCents = entries.reduce((total, entry) =>
-total + (entry.operacao === "saida" ? Math.round(Number(entry.valor) * 100) : 0), 0);
-
-document.getElementById("cash-entradas").textContent = formatCurrency(receivedCents / 100);
-document.getElementById("cash-saidas").textContent = formatCurrency(paidCents / 100);
-document.getElementById("cash-saldo").textContent = formatCurrency(getCashBalanceInCents() / 100);
-
-const tbody = document.getElementById("tbody-valores");
-const sortedEntries = [...entries].sort((a, b) =>
-b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
-tbody.innerHTML = sortedEntries.map((entry) => `
-<tr>
-<td>${formatDateBR(entry.data)}</td>
-<td><span class="movement-type ${entry.operacao}">${entry.operacao === "entrada" ? "Entrada" : "Saída"}</span></td>
-<td>${escapeHTML(entry.descricao)}</td>
-<td class="num">${formatCurrency(entry.valor)}</td>
-<td class="actions-col"><button type="button" class="btn-icon delete delete-value" data-id="${escapeHTML(entry.id)}">Excluir</button></td>
-</tr>
-`).join("");
-
-document.getElementById("empty-values").classList.toggle("hidden", entries.length > 0);
-tbody.querySelectorAll(".delete-value").forEach((button) => {
-button.addEventListener("click", () => deleteFinancialEntry(button.dataset.id));
-});
-}
-
 function deleteMovement(id) {
 const movement = state.movimentacoes.find((entry) => entry.id === id);
 if (!movement) return;
@@ -2136,23 +2385,6 @@ state.movimentacoes = movements;
 renderDashboard();
 renderMovements();
 showToast("Movimentação excluída.");
-}
-
-function deleteFinancialEntry(id) {
-const entry = state.lancamentosFinanceiros.find((item) => item.id === id);
-if (!entry) return;
-if (entry.operacao === "entrada" &&
-getCashBalanceInCents() - Math.round(Number(entry.valor) * 100) < 0) {
-showToast("Não é possível excluir: há pagamentos que dependem deste valor.");
-return;
-}
-if (!window.confirm("Excluir este lançamento financeiro?")) return;
-
-const entries = state.lancamentosFinanceiros.filter((item) => item.id !== id);
-if (!saveState({ ...state, lancamentosFinanceiros: entries })) return;
-state.lancamentosFinanceiros = entries;
-renderFinancialEntries();
-showToast("Lançamento financeiro excluído.");
 }
 
 document.getElementById("form-movimentacao").addEventListener("submit", (event) => {
@@ -2195,35 +2427,77 @@ showToast(operacao === "entrada" ? "Entrada no estoque registrada." : "Saída do
 
 document.getElementById("mov-item").addEventListener("change", updateMovementUnitHint);
 
-document.getElementById("form-valor").addEventListener("submit", (event) => {
+document.getElementById("production-client").addEventListener("change", refreshProductionComponentOptions);
+document.getElementById("btn-add-production-component").addEventListener("click", () => {
+const components = collectProductionComponents();
+renderProductionComponentRows(components.concat({}));
+});
+
+document.getElementById("btn-cancel-production-edit").addEventListener("click", resetProductionForm);
+
+document.getElementById("production-recipe-form").addEventListener("submit", (event) => {
 event.preventDefault();
-const operacao = document.getElementById("valor-operacao").value;
-const valor = Math.round(Number(document.getElementById("valor-quantia").value) * 100) / 100;
-if (!Number.isFinite(valor) || valor <= 0) {
-showToast("Informe um valor maior que R$ 0,00.");
+const name = document.getElementById("production-pallet-name").value.trim();
+const client = document.getElementById("production-client").value;
+const components = collectProductionComponents();
+const recipeId = document.getElementById("production-recipe-id").value;
+if (!name || !client || !components.length) {
+showToast("Informe o nome do pallet, cliente e pelo menos um material.");
+return;
+}
+if (components.some((component) =>
+!state.tipos.includes(component.tipoItem) ||
+!state.medidas.includes(component.medida) ||
+!Number.isSafeInteger(component.quantidadePorPallet) ||
+component.quantidadePorPallet < 1
+)) {
+showToast("Confira o tipo, a medida e a quantidade inteira de cada material.");
+return;
+}
+const componentKeys = components.map((component) =>
+`${component.tipoItem.toLocaleLowerCase("pt-BR")}|${component.medida.toLocaleLowerCase("pt-BR")}`
+);
+if (new Set(componentKeys).size !== componentKeys.length) {
+showToast("Cada tipo e medida deve aparecer uma única vez na composição.");
+return;
+}
+if (state.receitasProducao.some((recipe) =>
+recipe.id !== recipeId &&
+recipe.cliente === client &&
+recipe.nome.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR")
+)) {
+showToast("Este pallet já está cadastrado para o cliente.");
 return;
 }
 
-const valorEmCentavos = Math.round(valor * 100);
-if (operacao === "saida" && valorEmCentavos > getCashBalanceInCents()) {
-showToast(`Saldo insuficiente. Disponível: ${formatCurrency(getCashBalanceInCents() / 100)}.`);
-return;
-}
-
-const entry = {
-id: createEntryId("valor"),
-operacao,
-valor,
-data: document.getElementById("valor-data").value,
-descricao: document.getElementById("valor-descricao").value.trim()
+const inventoryItems = [...state.itensEstoque];
+const savedComponents = components.map((component) => {
+const item = getOrCreateProductionInventoryItem(inventoryItems, component);
+return { ...component, itemId: item.id };
+});
+const recipe = {
+id: recipeId || createEntryId("pallet-recipe"),
+nome: name,
+cliente: client,
+componentes: savedComponents
 };
-const entries = [entry, ...state.lancamentosFinanceiros];
-if (!saveState({ ...state, lancamentosFinanceiros: entries })) return;
-state.lancamentosFinanceiros = entries;
-event.currentTarget.reset();
-document.getElementById("valor-data").value = getTodayISO();
-renderFinancialEntries();
-showToast(operacao === "entrada" ? "Valor recebido registrado." : "Pagamento registrado.");
+const recipes = recipeId
+? state.receitasProducao.map((existing) => existing.id === recipeId ? recipe : existing)
+: [...state.receitasProducao, recipe];
+const nextState = {
+...state,
+itensEstoque: inventoryItems,
+receitasProducao: recipes
+};
+if (!saveState(nextState)) return;
+state = nextState;
+resetProductionForm();
+renderSelects();
+renderProductionRecipes();
+renderDashboard();
+renderMovements();
+updateMovementUnitHint();
+showToast(recipeId ? "Composição atualizada." : "Composição cadastrada.");
 });
 
 // Filters
@@ -2315,10 +2589,9 @@ renderStandardLists();
 renderTable();
 renderBoxHistory();
 document.getElementById("mov-data").value = getTodayISO();
-document.getElementById("valor-data").value = getTodayISO();
 renderDashboard();
 renderMovements();
-renderFinancialEntries();
+renderProductionRecipes();
 showToast("Backup restaurado com sucesso!");
 } catch (error) {
 console.error("Falha ao restaurar o backup.", error);
@@ -2359,12 +2632,12 @@ inputConferenceDate.value = formatDateBR(getTodayISO());
 conferenceDatePicker.value = getTodayISO();
 receiptDatePicker.max = getTodayISO();
 document.getElementById("mov-data").value = getTodayISO();
-document.getElementById("valor-data").value = getTodayISO();
 renderSelects();
 renderStandardLists();
 renderTable();
 renderBoxHistory();
 renderDashboard();
 renderMovements();
-renderFinancialEntries();
+renderProductionComponentRows();
+renderProductionRecipes();
 initializeSyncControls();

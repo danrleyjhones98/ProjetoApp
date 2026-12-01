@@ -8,11 +8,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Paleteria Alagoana" />
-    <meta name="description" content="Gestão de paletes, conferências, estoque e valores da Paleteria Alagoana." />
+    <meta name="description" content="Gestão de paletes, conferências, estoque e produção da Paleteria Alagoana." />
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=31" />
+    <link rel="stylesheet" href="./style.css?v=32" />
 </head>
 
 <body>
@@ -22,7 +22,7 @@
                 <img class="brand-logo" src="./icon.svg" alt="" />
                 <div>
                     <h1>Paleteria Alagoana</h1>
-                    <p class="subtitle">Paletes, conferências, estoque e valores</p>
+                    <p class="subtitle">Paletes, conferências, estoque e produção</p>
                 </div>
             </div>
             <span id="status-badge" class="badge-offline"
@@ -40,8 +40,8 @@
             <button type="button" class="tab-btn" data-tab="tab-movimentacoes" role="tab" aria-selected="false">
                 Movimentações
             </button>
-            <button type="button" class="tab-btn" data-tab="tab-valores" role="tab" aria-selected="false">
-                Valores (R$)
+            <button type="button" class="tab-btn" data-tab="tab-producao" role="tab" aria-selected="false">
+                Produção
             </button>
             <button type="button" class="tab-btn" data-tab="tab-tabela" role="tab" aria-selected="false">
                 Tabela (<span id="badge-count">0</span>)
@@ -278,7 +278,27 @@
                         <tbody id="tbody-saldo-estoque"></tbody>
                     </table>
                 </div>
-                <div id="empty-stock" class="empty-state hidden">Cadastre mercadorias em Cadastros e registre uma entrada para iniciar o estoque.</div>
+                <div id="empty-stock" class="empty-state hidden">Cadastre uma composição na aba Produção e registre entradas de materiais para iniciar o estoque.</div>
+            </div>
+
+            <div class="card">
+                <h3>Disponibilidade para produção de pallets</h3>
+                <p class="hint">A capacidade é calculada com base no saldo de cada material e na composição cadastrada.</p>
+                <div class="table-wrapper">
+                    <table class="excel-table">
+                        <thead>
+                            <tr>
+                                <th>Pallet</th>
+                                <th>Cliente</th>
+                                <th>Materiais (saldo / por pallet)</th>
+                                <th class="num">Pallets possíveis</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-production-dashboard"></tbody>
+                    </table>
+                </div>
+                <div id="empty-production-dashboard" class="empty-state hidden">Cadastre uma composição na aba Produção para acompanhar o estoque necessário.</div>
             </div>
         </section>
 
@@ -299,7 +319,7 @@
                         <div class="form-group">
                             <label for="mov-item">Item *</label>
                             <select id="mov-item" required></select>
-                            <small id="mov-unit-hint" class="hint">Cadastre mercadorias em Cadastros antes de movimentar o estoque.</small>
+                            <small id="mov-unit-hint" class="hint">Cadastre componentes na aba Produção para movimentar o estoque.</small>
                         </div>
                     </div>
                     <div class="grid-2">
@@ -342,70 +362,54 @@
             </div>
         </section>
 
-        <section id="tab-valores" class="tab-panel">
-            <div class="kpi-grid">
-                <div class="kpi-card">
-                    <span class="kpi-label">Valores recebidos</span>
-                    <strong id="cash-entradas" class="kpi-value">R$ 0,00</strong>
-                </div>
-                <div class="kpi-card">
-                    <span class="kpi-label">Valores pagos</span>
-                    <strong id="cash-saidas" class="kpi-value">R$ 0,00</strong>
-                </div>
-                <div class="kpi-card highlight">
-                    <span class="kpi-label">Total disponível</span>
-                    <strong id="cash-saldo" class="kpi-value">R$ 0,00</strong>
-                </div>
-            </div>
+        <section id="tab-producao" class="tab-panel">
+            <h2 class="section-title">Produção de pallets</h2>
+            <p class="section-desc">Cadastre a composição de cada pallet por cliente. Os componentes passam a aparecer na aba Movimentações para registrar entradas e saídas do estoque.</p>
 
             <div class="card">
-                <h2>Registrar valor</h2>
-                <p class="section-desc">Adicione um recebimento ou registre um pagamento para manter o saldo atualizado.</p>
-                <form id="form-valor" autocomplete="off">
+                <div class="card-header">
+                    <h2 id="production-form-title">Cadastrar composição de pallet</h2>
+                    <button type="button" id="btn-cancel-production-edit" class="btn btn-ghost btn-sm hidden">Cancelar edição</button>
+                </div>
+                <form id="production-recipe-form" autocomplete="off">
+                    <input type="hidden" id="production-recipe-id" value="" />
                     <div class="grid-2">
                         <div class="form-group">
-                            <label for="valor-operacao">Tipo *</label>
-                            <select id="valor-operacao" required>
-                                <option value="entrada">Entrada de valor</option>
-                                <option value="saida">Saída / pagamento</option>
+                            <label for="production-pallet-name">Nome do pallet *</label>
+                            <input type="text" id="production-pallet-name" maxlength="100" placeholder="Ex: Pallet Braskem" required />
+                        </div>
+                        <div class="form-group">
+                            <label for="production-client">Cliente *</label>
+                            <select id="production-client" required>
+                                <option value="">Selecione um cliente...</option>
                             </select>
                         </div>
-                        <div class="form-group">
-                            <label for="valor-quantia">Valor (R$) *</label>
-                            <input type="number" id="valor-quantia" inputmode="decimal" min="0.01" step="0.01" placeholder="Ex: 250,00" required />
-                        </div>
                     </div>
-                    <div class="grid-2">
-                        <div class="form-group">
-                            <label for="valor-data">Data *</label>
-                            <input type="date" id="valor-data" required />
-                        </div>
-                        <div class="form-group">
-                            <label for="valor-descricao">Descrição</label>
-                            <input type="text" id="valor-descricao" maxlength="120" placeholder="Ex: venda, compra ou despesa" />
-                        </div>
+                    <h3>Materiais por pallet</h3>
+                    <div id="production-components" class="production-components"></div>
+                    <div class="production-form-actions">
+                        <button type="button" id="btn-add-production-component" class="btn btn-secondary btn-sm">Adicionar material</button>
+                        <button type="submit" id="btn-save-production" class="btn btn-primary btn-sm">Salvar composição</button>
                     </div>
-                    <button type="submit" class="btn btn-primary btn-block">Salvar valor</button>
                 </form>
             </div>
 
             <div class="card">
-                <h3>Histórico de valores</h3>
+                <h3>Composições cadastradas</h3>
                 <div class="table-wrapper">
                     <table class="excel-table">
                         <thead>
                             <tr>
-                                <th>Data</th>
-                                <th>Tipo</th>
-                                <th>Descrição</th>
-                                <th class="num">Valor</th>
+                                <th>Pallet</th>
+                                <th>Cliente</th>
+                                <th>Materiais por pallet</th>
                                 <th class="actions-col">Ações</th>
                             </tr>
                         </thead>
-                        <tbody id="tbody-valores"></tbody>
+                        <tbody id="tbody-production-recipes"></tbody>
                     </table>
                 </div>
-                <div id="empty-values" class="empty-state hidden">Nenhum valor cadastrado.</div>
+                <div id="empty-production-recipes" class="empty-state hidden">Nenhuma composição cadastrada.</div>
             </div>
         </section>
 
@@ -635,7 +639,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=31"></script>
+    <script src="./app.js?v=32"></script>
 </body>
 
 </html>
