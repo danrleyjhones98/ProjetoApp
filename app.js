@@ -5,7 +5,7 @@ const BOX_MODEL_VALUE_PREFIX = "box-model:";
 const BOX_ENTRY_VALUE_PREFIX = "box-entry:";
 const LEGACY_TYPE_VALUE_PREFIX = "legacy-type:";
 const BOX_NUMBERS = Array.from({ length: 36 }, (_, index) => index + 1);
-const IMPORTED_CSV_DATA_VERSION = 4;
+const IMPORTED_CSV_DATA_VERSION = 5;
 const RESTORED_CATALOG_CLIENTS = [
 "ARIELLE",
 "BRASKEM",
@@ -65,6 +65,23 @@ const RESTORED_CATALOG_MEASURES = [
 "3x0,15x0,019",
 "3x0,25x0,019",
 "3x0,3x0,019"
+];
+const CLIENT_MEASURE_PRESETS = [
+{ client: "ARIELLE", itemType: "Barrote", measure: "2,4x0,07x0,035" },
+{ client: "BRASKEM", itemType: "Pallet", measure: "1,1 x 1,1" },
+{ client: "BRASKEM", itemType: "Régua", measure: "1,1x0,07x0,019" },
+{ client: "BRASKEM", itemType: "Barrote", measure: "1,1x0,08x0,039" },
+{ client: "BRASKEM", itemType: "Régua", measure: "1x0,07x0,019" },
+{ client: "DIVERSOS", itemType: "Régua", measure: "1,1x0,07x0,025" },
+{ client: "ELIANE", itemType: "Barrote", measure: "1,05x0,08x0,04" },
+{ client: "ELIZABETH", itemType: "Barrote", measure: "1,05x0,09x0,043" },
+{ client: "ELIZABETH", itemType: "Régua", measure: "1,1x0,07x0,019" },
+{ client: "ELIZABETH", itemType: "Régua", measure: "1,25x0,07x0,015" },
+{ client: "POINTER", itemType: "Régua", measure: "1,05x0,07x0,015" },
+{ client: "POINTER", itemType: "Pallet", measure: "1,15 x 1,15" },
+{ client: "POINTER", itemType: "Régua", measure: "1,15x0,07x0,015" },
+{ client: "POINTER", itemType: "Barrote", measure: "1,15x0,07x0,03" },
+{ client: "REALLY", itemType: "Barrote", measure: "1,1x0,075x0,035" }
 ];
 const IMPORTED_CSV_DATA = {
 client: "Cliente Padrão",
@@ -132,6 +149,7 @@ let legacyBoxQuantityWithoutPackages = false;
 let syncTimer;
 let syncInProgress = false;
 let applyingRemoteState = false;
+let editingClientMeasure = null;
 
 function createDefaultState() {
 return applyImportedCsvData({
@@ -141,6 +159,7 @@ tipos: [...DEFAULT_STATE.tipos],
 medidas: [...DEFAULT_STATE.medidas],
 medidasPorTipo: createMeasuresByType(DEFAULT_STATE.tipos, DEFAULT_STATE.medidas),
 medidasPadraoPorClienteETipo: Object.create(null),
+medidasPorClienteETipo: Object.create(null),
 medidasPorCliente: Object.create(null),
 bundledDataVersion: 0,
 registros: [],
@@ -170,6 +189,45 @@ typeMeasures.push(measure);
 nextMeasuresByType[itemType] = typeMeasures;
 });
 return nextMeasuresByType;
+}
+
+function cloneMeasuresByClientAndType(source) {
+const result = Object.create(null);
+Object.keys(source).forEach((client) => {
+const clientTypes = Object.create(null);
+Object.keys(source[client]).forEach((itemType) => {
+clientTypes[itemType] = [...source[client][itemType]];
+});
+result[client] = clientTypes;
+});
+return result;
+}
+
+function cloneClientTypeDefaults(source) {
+const result = Object.create(null);
+Object.keys(source).forEach((client) => {
+result[client] = Object.assign(Object.create(null), source[client]);
+});
+return result;
+}
+
+function getMeasuresByClient(measuresByClientAndType) {
+const result = Object.create(null);
+Object.keys(measuresByClientAndType).forEach((client) => {
+const measures = new Set();
+Object.keys(measuresByClientAndType[client]).forEach((itemType) => {
+measuresByClientAndType[client][itemType].forEach((measure) => measures.add(measure));
+});
+if (measures.size > 0) result[client] = [...measures];
+});
+return result;
+}
+
+function getAvailableMeasures(client, itemType) {
+const assignedMeasures = client && itemType
+? state.medidasPorClienteETipo[client]?.[itemType] || []
+: [];
+return assignedMeasures.length ? assignedMeasures : state.medidas;
 }
 
 function loadState() {
@@ -206,8 +264,6 @@ function applyImportedCsvData(sourceState) {
 if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) return sourceState;
 
 const imported = IMPORTED_CSV_DATA;
-const findCatalogValue = (catalog, value) =>
-catalog.find((item) => item.toLocaleLowerCase("pt-BR") === value.toLocaleLowerCase("pt-BR"));
 
 const nextMeasuresByType = Object.create(null);
 const itemTypes = new Set([
@@ -219,33 +275,21 @@ itemTypes.forEach((itemType) => {
 nextMeasuresByType[itemType] = [...RESTORED_CATALOG_MEASURES];
 });
 
-const retainedClientDefaults = Object.create(null);
-Object.keys(sourceState.medidasPadraoPorClienteETipo).forEach((client) => {
-const canonicalClient = findCatalogValue(RESTORED_CATALOG_CLIENTS, client);
-if (!canonicalClient) return;
-const typeDefaults = retainedClientDefaults[canonicalClient] || Object.create(null);
-Object.keys(sourceState.medidasPadraoPorClienteETipo[client]).forEach((itemType) => {
-const measure = findCatalogValue(
-RESTORED_CATALOG_MEASURES,
-sourceState.medidasPadraoPorClienteETipo[client][itemType]
-);
-if (measure) typeDefaults[itemType] = measure;
-});
-if (Object.keys(typeDefaults).length > 0) retainedClientDefaults[canonicalClient] = typeDefaults;
-});
+const measuresByClientAndType = Object.create(null);
+const defaultMeasuresByClientAndType = Object.create(null);
+const measuresByClient = Object.create(null);
+CLIENT_MEASURE_PRESETS.forEach(({ client, itemType, measure }) => {
+const clientTypes = measuresByClientAndType[client] || Object.create(null);
+clientTypes[itemType] = [...new Set([...(clientTypes[itemType] || []), measure])];
+measuresByClientAndType[client] = clientTypes;
 
-const retainedMeasuresByClient = Object.create(null);
-Object.keys(sourceState.medidasPorCliente || {}).forEach((client) => {
-const canonicalClient = findCatalogValue(RESTORED_CATALOG_CLIENTS, client);
-if (!canonicalClient) return;
-const measures = RESTORED_CATALOG_MEASURES.filter((measure) =>
-sourceState.medidasPorCliente[client].some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))
-);
-if (measures.length > 0) {
-retainedMeasuresByClient[canonicalClient] = [
-...new Set([...(retainedMeasuresByClient[canonicalClient] || []), ...measures])
-];
-}
+const clientDefaults = defaultMeasuresByClientAndType[client] || Object.create(null);
+if (!clientDefaults[itemType]) clientDefaults[itemType] = measure;
+defaultMeasuresByClientAndType[client] = clientDefaults;
+
+const clientMeasures = measuresByClient[client] || [];
+if (!clientMeasures.includes(measure)) clientMeasures.push(measure);
+measuresByClient[client] = clientMeasures;
 });
 
 const recordAlreadyImported = sourceState.registros.some((record) =>
@@ -275,8 +319,9 @@ tipos: sourceState.tipos.includes(imported.itemType)
 : [...sourceState.tipos, imported.itemType],
 medidas: [...RESTORED_CATALOG_MEASURES],
 medidasPorTipo: nextMeasuresByType,
-medidasPadraoPorClienteETipo: retainedClientDefaults,
-medidasPorCliente: retainedMeasuresByClient,
+medidasPadraoPorClienteETipo: defaultMeasuresByClientAndType,
+medidasPorClienteETipo: measuresByClientAndType,
+medidasPorCliente: measuresByClient,
 registros: nextRecords,
 bundledDataVersion: IMPORTED_CSV_DATA_VERSION
 };
@@ -546,6 +591,53 @@ if (clientMeasures.length > 0) measuresByClient[client] = clientMeasures;
 });
 }
 
+const measuresByClientAndType = Object.create(null);
+const sourceMeasuresByClientAndType = candidate.medidasPorClienteETipo;
+if (sourceMeasuresByClientAndType === undefined) {
+Object.keys(defaultMeasuresByClientAndType).forEach((client) => {
+const typeMeasures = Object.create(null);
+Object.keys(defaultMeasuresByClientAndType[client]).forEach((type) => {
+typeMeasures[type] = [defaultMeasuresByClientAndType[client][type]];
+});
+measuresByClientAndType[client] = typeMeasures;
+});
+} else {
+if (!sourceMeasuresByClientAndType || typeof sourceMeasuresByClientAndType !== "object" ||
+Array.isArray(sourceMeasuresByClientAndType) ||
+!Object.keys(sourceMeasuresByClientAndType).every((client) =>
+sourceMeasuresByClientAndType[client] &&
+typeof sourceMeasuresByClientAndType[client] === "object" &&
+!Array.isArray(sourceMeasuresByClientAndType[client]) &&
+Object.keys(sourceMeasuresByClientAndType[client]).every((type) =>
+Array.isArray(sourceMeasuresByClientAndType[client][type]) &&
+sourceMeasuresByClientAndType[client][type].every((measure) => typeof measure === "string")
+)
+)) {
+throw new Error("As medidas atribuídas por cliente e tipo de item são inválidas.");
+}
+Object.keys(sourceMeasuresByClientAndType).forEach((client) => {
+const typeMeasures = Object.create(null);
+Object.keys(sourceMeasuresByClientAndType[client]).forEach((type) => {
+const measures = [...new Set(sourceMeasuresByClientAndType[client][type])];
+measures.forEach((measure) => {
+if (!measuresByType[type] || !measuresByType[type].includes(measure)) {
+throw new Error(`A medida "${measure}" não está cadastrada para o tipo "${type}".`);
+}
+});
+if (measures.length > 0) typeMeasures[type] = measures;
+});
+if (Object.keys(typeMeasures).length > 0) measuresByClientAndType[client] = typeMeasures;
+});
+}
+Object.keys(defaultMeasuresByClientAndType).forEach((client) => {
+Object.keys(defaultMeasuresByClientAndType[client]).forEach((type) => {
+const defaultMeasure = defaultMeasuresByClientAndType[client][type];
+if (!(measuresByClientAndType[client]?.[type] || []).includes(defaultMeasure)) {
+throw new Error(`A medida padrão de "${client}" para "${type}" não está atribuída.`);
+}
+});
+});
+
 return {
 boxes,
 clientes: candidate.clientes ? [...candidate.clientes] : [...fallback.clientes],
@@ -553,6 +645,7 @@ tipos: types,
 medidas: allMeasures,
 medidasPorTipo: measuresByType,
 medidasPadraoPorClienteETipo: defaultMeasuresByClientAndType,
+medidasPorClienteETipo: measuresByClientAndType,
 medidasPorCliente: measuresByClient,
 bundledDataVersion,
 registros: candidate.registros.map((record) => (
@@ -1126,21 +1219,19 @@ select.appendChild(legacyGroup);
 }
 }
 
-function renderMeasureSelect(selectedValue = "", preserveLegacy = false) {
-const select = document.getElementById("select-medida");
-const client = document.getElementById("select-cliente").value;
-const itemType = document.getElementById("select-item-type").value;
+function fillAvailableMeasureSelect(select, client, itemType, selectedValue = "", preserveLegacy = false) {
+const measures = getAvailableMeasures(client, itemType);
 const assignedMeasure = client && itemType
 ? state.medidasPadraoPorClienteETipo[client]?.[itemType] || ""
 : "";
-const measures = state.medidas.length > 0 ? state.medidas : [];
-fillSelect(select, measures, "", selectedValue);
-
-if (!selectedValue && assignedMeasure) {
-select.value = assignedMeasure;
-} else if (!selectedValue && measures.length === 1) {
-select.value = measures[0];
-}
+const measureSelection = measures.includes(selectedValue)
+? selectedValue
+: measures.includes(assignedMeasure)
+? assignedMeasure
+: measures.length === 1
+? measures[0]
+: "";
+fillSelect(select, measures, "", measureSelection);
 
 if (preserveLegacy && selectedValue && !measures.includes(selectedValue)) {
 const legacyGroup = document.createElement("optgroup");
@@ -1154,13 +1245,20 @@ select.appendChild(legacyGroup);
 }
 }
 
+function renderMeasureSelect(selectedValue = "", preserveLegacy = false) {
+const select = document.getElementById("select-medida");
+const client = document.getElementById("select-cliente").value;
+const itemType = document.getElementById("select-item-type").value;
+fillAvailableMeasureSelect(select, client, itemType, selectedValue, preserveLegacy);
+}
+
 document.getElementById("select-item-type").addEventListener("change", (event) => {
-renderMeasureSelect();
+renderMeasureSelect("");
 updateVolumePreview();
 });
 
 document.getElementById("select-cliente").addEventListener("change", () => {
-renderMeasureSelect();
+renderMeasureSelect("");
 updateVolumePreview();
 });
 
@@ -1354,6 +1452,7 @@ const list = document.getElementById("list-client-measures");
 const status = document.getElementById("client-measure-status");
 const client = clientSelect.value;
 const itemType = typeSelect.value;
+const selectedMeasures = state.medidasPorClienteETipo[client]?.[itemType] || [];
 
 fillSelect(clientSelect, state.clientes, "Selecione um cliente...", client);
 fillSelect(typeSelect, state.tipos, "Selecione um tipo de item...", itemType);
@@ -1365,33 +1464,35 @@ if (!client || !itemType) {
 status.textContent = "Selecione o cliente, o tipo de item e a medida.";
 } else {
 const assignedMeasure = state.medidasPadraoPorClienteETipo[client]?.[itemType] || "";
-status.textContent = assignedMeasure
-? `Medida atribuída: ${assignedMeasure}.`
+status.textContent = selectedMeasures.length
+? `Medidas atribuídas: ${selectedMeasures.join(", ")}. Padrão: ${assignedMeasure}.`
 : "Esta combinação ainda não possui medida atribuída.";
 }
 
 let combinationsCount = 0;
-Object.keys(state.medidasPadraoPorClienteETipo).forEach((clientName) => {
-Object.keys(state.medidasPadraoPorClienteETipo[clientName]).forEach((typeName) => {
+Object.keys(state.medidasPorClienteETipo).forEach((clientName) => {
+Object.keys(state.medidasPorClienteETipo[clientName]).forEach((typeName) => {
+state.medidasPorClienteETipo[clientName][typeName].forEach((measure) => {
 combinationsCount++;
 const li = document.createElement("li");
 const label = document.createElement("span");
-label.textContent = `${clientName} · ${typeName} · ${state.medidasPadraoPorClienteETipo[clientName][typeName]}`;
+label.textContent = `${clientName} · ${typeName} · ${measure}`;
 const actions = document.createElement("div");
 actions.className = "list-actions";
 const editButton = document.createElement("button");
 editButton.type = "button";
 editButton.className = "btn-del-item";
 editButton.textContent = "Editar";
-editButton.addEventListener("click", () => editClientMeasure(clientName, typeName));
+editButton.addEventListener("click", () => editClientMeasure(clientName, typeName, measure));
 const button = document.createElement("button");
 button.type = "button";
 button.className = "btn-del-item";
 button.textContent = "Remover";
-button.addEventListener("click", () => removeClientMeasure(clientName, typeName));
+button.addEventListener("click", () => removeClientMeasure(clientName, typeName, measure));
 actions.append(editButton, button);
 li.append(label, actions);
 list.appendChild(li);
+});
 });
 });
 if (combinationsCount === 0) {
@@ -1401,32 +1502,56 @@ list.innerHTML = '<li class="list-empty">Nenhuma combinação cadastrada.</li>';
 
 document.getElementById("select-client-measure-type").addEventListener("change", renderClientMeasures);
 
-function editClientMeasure(client, itemType) {
+function editClientMeasure(client, itemType, measure) {
 const clientSelect = document.getElementById("select-measure-client");
 const typeSelect = document.getElementById("select-client-measure-type");
 const measureSelect = document.getElementById("select-client-measure");
+editingClientMeasure = { client, itemType, measure };
 fillSelect(clientSelect, state.clientes, "Selecione um cliente...", client);
 fillSelect(typeSelect, state.tipos, "Selecione um tipo de item...", itemType);
-fillSelect(measureSelect, state.medidas, "Selecione uma medida...", state.medidasPadraoPorClienteETipo[client]?.[itemType] || "");
+fillSelect(measureSelect, state.medidas, "Selecione uma medida...", measure);
 clientSelect.value = client;
 typeSelect.value = itemType;
 measureSelect.disabled = false;
 renderClientMeasures();
 document.getElementById("form-client-measures").scrollIntoView({ behavior: "smooth", block: "center" });
-showToast("Ajuste os três campos e toque em Atribuir medida.");
+showToast("Ajuste os campos e toque em Atribuir medida.");
 }
 
-function removeClientMeasure(client, itemType) {
-const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
-nextDefaults[client] = Object.assign(Object.create(null), nextDefaults[client] || {});
+function removeClientMeasure(client, itemType, measure) {
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+const remainingMeasures = (nextMeasuresByClientAndType[client]?.[itemType] || [])
+.filter((item) => item !== measure);
+if (remainingMeasures.length) {
+nextMeasuresByClientAndType[client][itemType] = remainingMeasures;
+} else {
+delete nextMeasuresByClientAndType[client][itemType];
+if (Object.keys(nextMeasuresByClientAndType[client]).length === 0) {
+delete nextMeasuresByClientAndType[client];
+}
+}
+
+const nextDefaults = cloneClientTypeDefaults(state.medidasPadraoPorClienteETipo);
+if (nextDefaults[client]?.[itemType] === measure) {
+if (remainingMeasures.length) {
+nextDefaults[client][itemType] = remainingMeasures[0];
+} else {
 delete nextDefaults[client][itemType];
 if (Object.keys(nextDefaults[client]).length === 0) delete nextDefaults[client];
-const nextState = { ...state, medidasPadraoPorClienteETipo: nextDefaults };
+}
+}
+
+const nextState = {
+...state,
+medidasPorClienteETipo: nextMeasuresByClientAndType,
+medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorCliente: getMeasuresByClient(nextMeasuresByClientAndType)
+};
 if (!saveState(nextState)) return;
 state = nextState;
 renderClientMeasures();
 renderMeasureSelect(document.getElementById("select-medida").value, Boolean(document.getElementById("edit-id").value));
-showToast(`Combinação removida de ${client} — ${itemType}.`);
+showToast(`Medida ${measure} removida de ${client} — ${itemType}.`);
 }
 
 document.getElementById("select-measure-client").addEventListener("change", renderClientMeasures);
@@ -1443,18 +1568,46 @@ if (!state.clientes.includes(client) || !state.tipos.includes(itemType) || !stat
 showToast("Uma das opções selecionadas não está cadastrada.");
 return;
 }
-const nextDefaults = Object.assign(Object.create(null), state.medidasPadraoPorClienteETipo);
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+const nextDefaults = cloneClientTypeDefaults(state.medidasPadraoPorClienteETipo);
+if (editingClientMeasure) {
+const previous = editingClientMeasure;
+const previousMeasures = (nextMeasuresByClientAndType[previous.client]?.[previous.itemType] || [])
+.filter((item) => item !== previous.measure);
+if (previousMeasures.length) {
+nextMeasuresByClientAndType[previous.client][previous.itemType] = previousMeasures;
+} else {
+delete nextMeasuresByClientAndType[previous.client][previous.itemType];
+if (Object.keys(nextMeasuresByClientAndType[previous.client]).length === 0) {
+delete nextMeasuresByClientAndType[previous.client];
+}
+}
+if (nextDefaults[previous.client]?.[previous.itemType] === previous.measure) {
+if (previousMeasures.length) {
+nextDefaults[previous.client][previous.itemType] = previousMeasures[0];
+} else {
+delete nextDefaults[previous.client][previous.itemType];
+if (Object.keys(nextDefaults[previous.client]).length === 0) delete nextDefaults[previous.client];
+}
+}
+}
+const clientTypes = nextMeasuresByClientAndType[client] || Object.create(null);
+clientTypes[itemType] = [...new Set([...(clientTypes[itemType] || []), measure])];
+nextMeasuresByClientAndType[client] = clientTypes;
 nextDefaults[client] = Object.assign(Object.create(null), nextDefaults[client] || {});
 nextDefaults[client][itemType] = measure;
-const nextMeasuresByClient = Object.assign(Object.create(null), state.medidasPorCliente);
-nextMeasuresByClient[client] = [...new Set([...(nextMeasuresByClient[client] || []), measure])];
+const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
+nextMeasuresByType[itemType] = [...new Set([...(nextMeasuresByType[itemType] || []), measure])];
 const nextState = {
 ...state,
 medidasPadraoPorClienteETipo: nextDefaults,
-medidasPorCliente: nextMeasuresByClient
+medidasPorClienteETipo: nextMeasuresByClientAndType,
+medidasPorTipo: nextMeasuresByType,
+medidasPorCliente: getMeasuresByClient(nextMeasuresByClientAndType)
 };
 if (!saveState(nextState)) return;
 state = nextState;
+editingClientMeasure = null;
 renderClientMeasures();
 if (document.getElementById("select-cliente").value === client &&
 document.getElementById("select-item-type").value === itemType) {
@@ -1585,11 +1738,20 @@ btn.addEventListener("click", () => {
 if (key === "medidas") {
 const measure = state.medidas[index];
 if (window.confirm(`Excluir a medida "${measure}" dos cadastros?`)) {
-const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
-Object.keys(nextByClient).forEach((client) => {
-const remaining = nextByClient[client].filter((item) => item !== measure);
-if (remaining.length) nextByClient[client] = remaining;
-else delete nextByClient[client];
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+const nextDefaults = cloneClientTypeDefaults(state.medidasPadraoPorClienteETipo);
+Object.keys(nextMeasuresByClientAndType).forEach((client) => {
+Object.keys(nextMeasuresByClientAndType[client]).forEach((itemType) => {
+const remaining = nextMeasuresByClientAndType[client][itemType].filter((item) => item !== measure);
+if (remaining.length) nextMeasuresByClientAndType[client][itemType] = remaining;
+else delete nextMeasuresByClientAndType[client][itemType];
+if (nextDefaults[client]?.[itemType] === measure) {
+if (remaining.length) nextDefaults[client][itemType] = remaining[0];
+else delete nextDefaults[client][itemType];
+}
+});
+if (Object.keys(nextMeasuresByClientAndType[client]).length === 0) delete nextMeasuresByClientAndType[client];
+if (nextDefaults[client] && Object.keys(nextDefaults[client]).length === 0) delete nextDefaults[client];
 });
 const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
 Object.keys(nextMeasuresByType).forEach((itemType) => {
@@ -1598,12 +1760,54 @@ nextMeasuresByType[itemType] = nextMeasuresByType[itemType].filter((item) => ite
 state.medidas.splice(index, 1);
 const nextState = {
 ...state,
-medidasPorCliente: nextByClient,
+medidasPorCliente: getMeasuresByClient(nextMeasuresByClientAndType),
+medidasPorClienteETipo: nextMeasuresByClientAndType,
+medidasPadraoPorClienteETipo: nextDefaults,
 medidasPorTipo: nextMeasuresByType
 };
 if (!saveState(nextState)) return;
 state = nextState;
 }
+} else if (key === "clientes") {
+if (!window.confirm(`Excluir o cliente "${item}" dos cadastros?`)) return;
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+const nextDefaults = cloneClientTypeDefaults(state.medidasPadraoPorClienteETipo);
+const nextMeasuresByClient = Object.assign(Object.create(null), state.medidasPorCliente);
+delete nextMeasuresByClientAndType[item];
+delete nextDefaults[item];
+delete nextMeasuresByClient[item];
+const nextState = {
+...state,
+clientes: state.clientes.filter((client) => client !== item),
+medidasPorClienteETipo: nextMeasuresByClientAndType,
+medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorCliente: nextMeasuresByClient
+};
+if (!saveState(nextState)) return;
+state = nextState;
+} else if (key === "tipos") {
+const nextMeasuresByType = Object.assign(Object.create(null), state.medidasPorTipo);
+delete nextMeasuresByType[item];
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+const nextDefaults = cloneClientTypeDefaults(state.medidasPadraoPorClienteETipo);
+Object.keys(nextMeasuresByClientAndType).forEach((client) => {
+delete nextMeasuresByClientAndType[client][item];
+if (Object.keys(nextMeasuresByClientAndType[client]).length === 0) delete nextMeasuresByClientAndType[client];
+});
+Object.keys(nextDefaults).forEach((client) => {
+delete nextDefaults[client][item];
+if (Object.keys(nextDefaults[client]).length === 0) delete nextDefaults[client];
+});
+const nextState = {
+...state,
+tipos: state.tipos.filter((itemType) => itemType !== item),
+medidasPorTipo: nextMeasuresByType,
+medidasPorClienteETipo: nextMeasuresByClientAndType,
+medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorCliente: getMeasuresByClient(nextMeasuresByClientAndType)
+};
+if (!saveState(nextState)) return;
+state = nextState;
 } else {
 state[key].splice(index, 1);
 saveState();
@@ -1644,6 +1848,11 @@ if (nextDefaults[current]) {
 nextDefaults[nextValue] = nextDefaults[current];
 delete nextDefaults[current];
 }
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+if (nextMeasuresByClientAndType[current]) {
+nextMeasuresByClientAndType[nextValue] = nextMeasuresByClientAndType[current];
+delete nextMeasuresByClientAndType[current];
+}
 const nextByClient = Object.assign(Object.create(null), state.medidasPorCliente);
 if (nextByClient[current]) {
 nextByClient[nextValue] = nextByClient[current];
@@ -1653,6 +1862,7 @@ const nextState = {
 ...state,
 clientes: state.clientes.map((item, itemIndex) => itemIndex === index ? nextValue : item),
 medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorClienteETipo: nextMeasuresByClientAndType,
 medidasPorCliente: nextByClient,
 receitasProducao: state.receitasProducao.map((recipe) =>
 recipe.cliente === current ? { ...recipe, cliente: nextValue } : recipe
@@ -1674,11 +1884,19 @@ nextDefaults[client][nextValue] = nextDefaults[client][current];
 delete nextDefaults[client][current];
 }
 });
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+Object.keys(nextMeasuresByClientAndType).forEach((client) => {
+if (Object.prototype.hasOwnProperty.call(nextMeasuresByClientAndType[client], current)) {
+nextMeasuresByClientAndType[client][nextValue] = nextMeasuresByClientAndType[client][current];
+delete nextMeasuresByClientAndType[client][current];
+}
+});
 const nextState = {
 ...state,
 tipos: state.tipos.map((item, itemIndex) => itemIndex === index ? nextValue : item),
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: nextDefaults,
+medidasPorClienteETipo: nextMeasuresByClientAndType,
 itensEstoque: state.itensEstoque.map((item) =>
 item.nome === current ? { ...item, nome: nextValue } : item
 ),
@@ -1708,10 +1926,19 @@ Object.keys(nextDefaults[client]).forEach((itemType) => {
 if (nextDefaults[client][itemType] === current) nextDefaults[client][itemType] = nextValue;
 });
 });
+const nextMeasuresByClientAndType = cloneMeasuresByClientAndType(state.medidasPorClienteETipo);
+Object.keys(nextMeasuresByClientAndType).forEach((client) => {
+Object.keys(nextMeasuresByClientAndType[client]).forEach((itemType) => {
+nextMeasuresByClientAndType[client][itemType] = [
+...new Set(nextMeasuresByClientAndType[client][itemType].map(replaceMeasure))
+];
+});
+});
 const nextState = {
 ...state,
 medidas: state.medidas.map((item, itemIndex) => itemIndex === index ? nextValue : item),
 medidasPorCliente: nextByClient,
+medidasPorClienteETipo: nextMeasuresByClientAndType,
 medidasPorTipo: nextMeasuresByType,
 medidasPadraoPorClienteETipo: nextDefaults,
 itensEstoque: state.itensEstoque.map((item) =>
@@ -2249,9 +2476,10 @@ measureLabel.textContent = "Medida";
 const measureSelect = document.createElement("select");
 measureSelect.setAttribute("aria-label", "Medida do componente");
 measureSelect.required = true;
+const client = document.getElementById("production-client").value;
 const initialMeasure = component.medida ||
-getDefaultProductionMeasure(document.getElementById("production-client").value, component.tipoItem);
-fillSelect(measureSelect, state.medidas, "Selecione uma medida...", initialMeasure);
+getDefaultProductionMeasure(client, component.tipoItem);
+fillAvailableMeasureSelect(measureSelect, client, component.tipoItem, initialMeasure, Boolean(component.medida));
 measureLabel.appendChild(measureSelect);
 
 const quantityLabel = document.createElement("label");
@@ -2281,7 +2509,12 @@ const assignedMeasure = getDefaultProductionMeasure(
 document.getElementById("production-client").value,
 typeSelect.value
 );
-fillSelect(measureSelect, state.medidas, "Selecione uma medida...", assignedMeasure);
+fillAvailableMeasureSelect(
+measureSelect,
+document.getElementById("production-client").value,
+typeSelect.value,
+assignedMeasure
+);
 });
 
 row.append(typeLabel, measureLabel, quantityLabel, removeButton);
@@ -2302,8 +2535,13 @@ const assignedMeasure = getDefaultProductionMeasure(
 document.getElementById("production-client").value,
 currentType
 );
-const selectedMeasure = state.medidas.includes(currentMeasure) ? currentMeasure : assignedMeasure;
-fillSelect(measureSelect, state.medidas, "Selecione uma medida...", selectedMeasure);
+fillAvailableMeasureSelect(
+measureSelect,
+document.getElementById("production-client").value,
+currentType,
+currentMeasure || assignedMeasure,
+Boolean(currentMeasure)
+);
 });
 }
 
