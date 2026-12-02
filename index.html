@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=43" />
+    <link rel="stylesheet" href="./style.css?v=44" />
 </head>
 
 <body>
@@ -99,14 +99,22 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="select-medida-disponivel">Medida *</label>
-                        <select id="select-medida-disponivel" aria-label="Selecionar uma medida cadastrada">
-                            <option value="">Selecione uma medida cadastrada...</option>
-                        </select>
+                        <label for="select-medida">Medida *</label>
                         <div class="select-with-add">
-                            <input id="select-medida" type="text" maxlength="80"
-                                placeholder="Ou digite uma medida manualmente" aria-label="Digitar medida manualmente"
-                                autocomplete="off" required />
+                            <div id="measure-select-wrapper" class="measure-select-wrapper">
+                                <input id="select-medida" type="text" maxlength="80"
+                                    placeholder="Digite ou selecione uma medida" autocomplete="off" required
+                                    aria-controls="medidas-disponiveis" aria-expanded="false" />
+                                <button type="button" id="btn-medidas-disponiveis" class="measure-select-toggle"
+                                    aria-label="Mostrar medidas disponíveis" aria-controls="medidas-disponiveis"
+                                    aria-expanded="false">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                </button>
+                                <div id="medidas-disponiveis" class="measure-options hidden" role="listbox"
+                                    aria-label="Medidas disponíveis"></div>
+                            </div>
                             <button type="button" class="btn-quick-add" data-target="medidas"
                                 title="Adicionar nova medida">+</button>
                         </div>
@@ -640,7 +648,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=43"></script>
+    <script src="./app.js?v=44"></script>
 </body>
 
 </html>

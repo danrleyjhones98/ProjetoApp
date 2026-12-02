@@ -211,6 +211,61 @@ result[client] = Object.assign(Object.create(null), source[client]);
 return result;
 }
 
+function formatMeasureSpacing(measure) {
+return measure.replace(/(\d)\s*[xX×]\s*(?=\d)/g, "$1 x ");
+}
+
+function normalizeMeasureSpacing(sourceState) {
+const normalizeMeasures = (measures) => [...new Set(measures.map(formatMeasureSpacing))];
+const normalizeMeasureMap = (source) => {
+const result = Object.create(null);
+Object.keys(source).forEach((key) => {
+result[key] = normalizeMeasures(source[key]);
+});
+return result;
+};
+const measuresByClientAndType = Object.create(null);
+Object.keys(sourceState.medidasPorClienteETipo).forEach((client) => {
+const types = Object.create(null);
+Object.keys(sourceState.medidasPorClienteETipo[client]).forEach((itemType) => {
+types[itemType] = normalizeMeasures(sourceState.medidasPorClienteETipo[client][itemType]);
+});
+measuresByClientAndType[client] = types;
+});
+const defaultsByClientAndType = Object.create(null);
+Object.keys(sourceState.medidasPadraoPorClienteETipo).forEach((client) => {
+const types = Object.create(null);
+Object.keys(sourceState.medidasPadraoPorClienteETipo[client]).forEach((itemType) => {
+types[itemType] = formatMeasureSpacing(sourceState.medidasPadraoPorClienteETipo[client][itemType]);
+});
+defaultsByClientAndType[client] = types;
+});
+
+return {
+...sourceState,
+medidas: normalizeMeasures(sourceState.medidas),
+medidasPorTipo: normalizeMeasureMap(sourceState.medidasPorTipo),
+medidasPorCliente: normalizeMeasureMap(sourceState.medidasPorCliente),
+medidasPorClienteETipo: measuresByClientAndType,
+medidasPadraoPorClienteETipo: defaultsByClientAndType,
+registros: sourceState.registros.map((record) => ({
+...record,
+medida: formatMeasureSpacing(record.medida)
+})),
+itensEstoque: sourceState.itensEstoque.map((item) => ({
+...item,
+medida: formatMeasureSpacing(item.medida)
+})),
+receitasProducao: sourceState.receitasProducao.map((recipe) => ({
+...recipe,
+componentes: recipe.componentes.map((component) => ({
+...component,
+medida: formatMeasureSpacing(component.medida)
+}))
+}))
+};
+}
+
 function formatClientName(name) {
 const characters = Array.from(name.trim().toLocaleLowerCase("pt-BR"));
 if (characters.length === 0) return "";
@@ -326,7 +381,9 @@ return createDefaultState();
 }
 
 function applyImportedCsvData(sourceState) {
-if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) return normalizeClientNames(sourceState);
+if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) {
+return normalizeClientNames(normalizeMeasureSpacing(sourceState));
+}
 
 const imported = IMPORTED_CSV_DATA;
 const nextMeasuresByType = Object.create(null);
@@ -405,7 +462,7 @@ const recordId = nextRecords.some((record) => record.id === imported.record.id)
 nextRecords.unshift({ ...imported.record, id: recordId });
 }
 
-return normalizeClientNames({
+return normalizeClientNames(normalizeMeasureSpacing({
 ...sourceState,
 clientes: restoreCatalog ? [...RESTORED_CATALOG_CLIENTS] : [...sourceState.clientes],
 tipos: sourceState.tipos.includes(imported.itemType)
@@ -418,7 +475,7 @@ medidasPorClienteETipo: measuresByClientAndType,
 medidasPorCliente: measuresByClient,
 registros: nextRecords,
 bundledDataVersion: IMPORTED_CSV_DATA_VERSION
-});
+}));
 }
 
 function normalizeState(candidate, fallback) {
@@ -1341,32 +1398,91 @@ select.appendChild(legacyGroup);
 
 function renderMeasureSelect(selectedValue = "") {
 const input = document.getElementById("select-medida");
-const select = document.getElementById("select-medida-disponivel");
+const optionsList = document.getElementById("medidas-disponiveis");
 const client = document.getElementById("select-cliente").value;
 const itemType = document.getElementById("select-item-type").value;
 const measures = getAvailableMeasures(client, itemType);
 const assignedMeasure = client && itemType
 ? state.medidasPadraoPorClienteETipo[client]?.[itemType] || ""
 : "";
-input.value = selectedValue || (
+input.value = formatMeasureSpacing(selectedValue) || (
 measures.includes(assignedMeasure)
 ? assignedMeasure
 : measures.length === 1
 ? measures[0]
 : ""
 );
-fillSelect(
-select,
-measures,
-"Selecione uma medida cadastrada...",
-measures.includes(input.value) ? input.value : ""
-);
+optionsList.innerHTML = "";
+if (measures.length === 0) {
+const emptyOption = document.createElement("span");
+emptyOption.className = "measure-options-empty";
+emptyOption.textContent = "Nenhuma medida cadastrada.";
+optionsList.appendChild(emptyOption);
+} else {
+measures.forEach((measure) => {
+const option = document.createElement("button");
+option.type = "button";
+option.className = "measure-option";
+option.setAttribute("role", "option");
+option.setAttribute("aria-selected", measure === input.value ? "true" : "false");
+option.textContent = measure;
+option.addEventListener("click", () => {
+input.value = measure;
+updateVolumePreview();
+setMeasureOptionsExpanded(false);
+input.focus();
+});
+optionsList.appendChild(option);
+});
+}
+setMeasureOptionsExpanded(false);
 }
 
-document.getElementById("select-medida-disponivel").addEventListener("change", (event) => {
+function setMeasureOptionsExpanded(expanded) {
 const input = document.getElementById("select-medida");
-input.value = event.target.value;
-updateVolumePreview();
+const toggle = document.getElementById("btn-medidas-disponiveis");
+const options = document.getElementById("medidas-disponiveis");
+options.classList.toggle("hidden", !expanded);
+input.setAttribute("aria-expanded", expanded ? "true" : "false");
+toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+}
+
+document.getElementById("btn-medidas-disponiveis").addEventListener("click", () => {
+const options = document.getElementById("medidas-disponiveis");
+setMeasureOptionsExpanded(options.classList.contains("hidden"));
+});
+
+document.getElementById("select-medida").addEventListener("keydown", (event) => {
+if (event.key === "Escape") {
+setMeasureOptionsExpanded(false);
+} else if (event.key === "ArrowDown") {
+const firstOption = document.querySelector("#medidas-disponiveis .measure-option");
+if (firstOption) {
+event.preventDefault();
+setMeasureOptionsExpanded(true);
+firstOption.focus();
+}
+}
+});
+
+document.getElementById("medidas-disponiveis").addEventListener("keydown", (event) => {
+const options = [...event.currentTarget.querySelectorAll(".measure-option")];
+const currentIndex = options.indexOf(document.activeElement);
+if (event.key === "Escape") {
+setMeasureOptionsExpanded(false);
+document.getElementById("select-medida").focus();
+} else if (event.key === "ArrowDown" && currentIndex < options.length - 1) {
+event.preventDefault();
+options[currentIndex + 1].focus();
+} else if (event.key === "ArrowUp" && currentIndex > 0) {
+event.preventDefault();
+options[currentIndex - 1].focus();
+}
+});
+
+document.addEventListener("click", (event) => {
+const wrapper = document.getElementById("measure-select-wrapper");
+if (!wrapper.contains(event.target)) setMeasureOptionsExpanded(false);
 });
 
 document.getElementById("select-item-type").addEventListener("change", (event) => {
@@ -1489,14 +1605,16 @@ const volume = quantity === "" ? null : calculateVolumeM3(measure, quantity);
 document.getElementById("input-volume-m3").value = volume === null ? "" : formatVolumeValue(volume);
 }
 
-document.getElementById("select-medida").addEventListener("input", () => {
-const select = document.getElementById("select-medida-disponivel");
-if (select.value !== document.getElementById("select-medida").value) {
-select.value = "";
-}
+const measureInput = document.getElementById("select-medida");
+measureInput.addEventListener("input", updateVolumePreview);
+measureInput.addEventListener("change", updateVolumePreview);
+measureInput.addEventListener("blur", () => {
+const formattedMeasure = formatMeasureSpacing(measureInput.value.trim());
+if (measureInput.value !== formattedMeasure) {
+measureInput.value = formattedMeasure;
 updateVolumePreview();
+}
 });
-document.getElementById("select-medida").addEventListener("change", updateVolumePreview);
 
 const inputReceiptDate = document.getElementById("input-data-recebimento");
 const receiptDatePicker = document.getElementById("input-data-recebimento-picker");
@@ -1744,7 +1862,7 @@ showToast(`Medida atribuída a ${client} — ${itemType}.`);
 document.getElementById("form-add-measure").addEventListener("submit", (event) => {
 event.preventDefault();
 const input = document.getElementById("input-new-measure");
-const measure = input.value.trim();
+const measure = formatMeasureSpacing(input.value.trim());
 if (!measure) return;
 if (state.medidas.some((item) => item.toLocaleLowerCase("pt-BR") === measure.toLocaleLowerCase("pt-BR"))) {
 showToast("Esta medida já está cadastrada.");
@@ -1957,7 +2075,11 @@ key === "tipos" ? "Novo nome do tipo de item:" :
 current
 );
 if (!value || !value.trim()) return;
-const nextValue = key === "clientes" ? formatClientName(value) : value.trim();
+const nextValue = key === "clientes"
+? formatClientName(value)
+: key === "medidas"
+? formatMeasureSpacing(value.trim())
+: value.trim();
 if (state[key].some((item, itemIndex) =>
 itemIndex !== index &&
 item.toLocaleLowerCase("pt-BR") === nextValue.toLocaleLowerCase("pt-BR")
@@ -2121,7 +2243,7 @@ const target = btn.dataset.target;
 if (target === "medidas") {
 const novo = prompt("Nova Medida (ex: 1,10 x 0,07 x 0,019):");
 if (!novo || !novo.trim()) return;
-const clean = novo.trim();
+const clean = formatMeasureSpacing(novo.trim());
 if (state.medidas.some((measure) => measure.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"))) {
 showToast("Esta medida já está cadastrada.");
 return;
@@ -2225,7 +2347,7 @@ e.preventDefault();
 const editId = document.getElementById("edit-id").value;
 const selectedType = document.getElementById("select-tipo").value;
 const selectedItemType = document.getElementById("select-item-type").value;
-const measure = document.getElementById("select-medida").value.trim();
+const measure = formatMeasureSpacing(document.getElementById("select-medida").value.trim());
 const selectedBox = getSelectedBox(selectedType);
 const boxModelId = getConferenceBoxModelId(selectedType);
 const boxModel = boxModelId
