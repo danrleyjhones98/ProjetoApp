@@ -211,6 +211,71 @@ result[client] = Object.assign(Object.create(null), source[client]);
 return result;
 }
 
+function formatClientName(name) {
+const characters = Array.from(name.trim().toLocaleLowerCase("pt-BR"));
+if (characters.length === 0) return "";
+characters[0] = characters[0].toLocaleUpperCase("pt-BR");
+return characters.join("");
+}
+
+function normalizeClientNames(sourceState) {
+const normalizedNames = new Map();
+const normalizeName = (name) => {
+if (!normalizedNames.has(name)) normalizedNames.set(name, formatClientName(name));
+return normalizedNames.get(name);
+};
+const measuresByClient = Object.create(null);
+Object.keys(sourceState.medidasPorCliente || {}).forEach((client) => {
+const normalizedClient = normalizeName(client);
+measuresByClient[normalizedClient] = [
+...new Set([...(measuresByClient[normalizedClient] || []), ...sourceState.medidasPorCliente[client]])
+];
+});
+
+const measuresByClientAndType = Object.create(null);
+Object.keys(sourceState.medidasPorClienteETipo || {}).forEach((client) => {
+const normalizedClient = normalizeName(client);
+const typeMeasures = measuresByClientAndType[normalizedClient] || Object.create(null);
+Object.keys(sourceState.medidasPorClienteETipo[client]).forEach((itemType) => {
+typeMeasures[itemType] = [
+...new Set([
+...(typeMeasures[itemType] || []),
+...sourceState.medidasPorClienteETipo[client][itemType]
+])
+];
+});
+measuresByClientAndType[normalizedClient] = typeMeasures;
+});
+
+const defaultsByClientAndType = Object.create(null);
+Object.keys(sourceState.medidasPadraoPorClienteETipo || {}).forEach((client) => {
+const normalizedClient = normalizeName(client);
+const typeDefaults = defaultsByClientAndType[normalizedClient] || Object.create(null);
+Object.keys(sourceState.medidasPadraoPorClienteETipo[client]).forEach((itemType) => {
+if (!Object.prototype.hasOwnProperty.call(typeDefaults, itemType)) {
+typeDefaults[itemType] = sourceState.medidasPadraoPorClienteETipo[client][itemType];
+}
+});
+defaultsByClientAndType[normalizedClient] = typeDefaults;
+});
+
+return {
+...sourceState,
+clientes: [...new Set(sourceState.clientes.map(normalizeName))],
+medidasPorCliente: measuresByClient,
+medidasPorClienteETipo: measuresByClientAndType,
+medidasPadraoPorClienteETipo: defaultsByClientAndType,
+registros: sourceState.registros.map((record) => ({
+...record,
+cliente: normalizeName(record.cliente)
+})),
+receitasProducao: sourceState.receitasProducao.map((recipe) => ({
+...recipe,
+cliente: normalizeName(recipe.cliente)
+}))
+};
+}
+
 function getMeasuresByClient(measuresByClientAndType) {
 const result = Object.create(null);
 Object.keys(measuresByClientAndType).forEach((client) => {
@@ -244,12 +309,12 @@ if (!raw) return createDefaultState();
 try {
 const normalized = normalizeState(JSON.parse(raw), DEFAULT_STATE);
 const upgraded = applyImportedCsvData(normalized);
-if (upgraded !== normalized) {
+if (JSON.stringify(upgraded) !== raw) {
 try {
 localStorage.setItem(STORAGE_KEY, JSON.stringify(upgraded));
 } catch (error) {
-console.error("Não foi possível salvar a importação inicial neste aparelho.", error);
-showToast("Os dados importados foram carregados, mas não puderam ser salvos neste aparelho.");
+console.error("Não foi possível salvar a atualização inicial dos dados neste aparelho.", error);
+showToast("Os dados foram carregados, mas não puderam ser salvos neste aparelho.");
 }
 }
 return upgraded;
@@ -261,7 +326,7 @@ return createDefaultState();
 }
 
 function applyImportedCsvData(sourceState) {
-if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) return sourceState;
+if (sourceState.bundledDataVersion >= IMPORTED_CSV_DATA_VERSION) return normalizeClientNames(sourceState);
 
 const imported = IMPORTED_CSV_DATA;
 const nextMeasuresByType = Object.create(null);
@@ -340,7 +405,7 @@ const recordId = nextRecords.some((record) => record.id === imported.record.id)
 nextRecords.unshift({ ...imported.record, id: recordId });
 }
 
-return {
+return normalizeClientNames({
 ...sourceState,
 clientes: restoreCatalog ? [...RESTORED_CATALOG_CLIENTS] : [...sourceState.clientes],
 tipos: sourceState.tipos.includes(imported.itemType)
@@ -353,7 +418,7 @@ medidasPorClienteETipo: measuresByClientAndType,
 medidasPorCliente: measuresByClient,
 registros: nextRecords,
 bundledDataVersion: IMPORTED_CSV_DATA_VERSION
-};
+});
 }
 
 function normalizeState(candidate, fallback) {
@@ -1276,7 +1341,7 @@ select.appendChild(legacyGroup);
 
 function renderMeasureSelect(selectedValue = "") {
 const input = document.getElementById("select-medida");
-const suggestions = document.getElementById("medidas-disponiveis");
+const select = document.getElementById("select-medida-disponivel");
 const client = document.getElementById("select-cliente").value;
 const itemType = document.getElementById("select-item-type").value;
 const measures = getAvailableMeasures(client, itemType);
@@ -1290,13 +1355,19 @@ measures.includes(assignedMeasure)
 ? measures[0]
 : ""
 );
-suggestions.innerHTML = "";
-measures.forEach((measure) => {
-const option = document.createElement("option");
-option.value = measure;
-suggestions.appendChild(option);
-});
+fillSelect(
+select,
+measures,
+"Selecione uma medida cadastrada...",
+measures.includes(input.value) ? input.value : ""
+);
 }
+
+document.getElementById("select-medida-disponivel").addEventListener("change", (event) => {
+const input = document.getElementById("select-medida");
+input.value = event.target.value;
+updateVolumePreview();
+});
 
 document.getElementById("select-item-type").addEventListener("change", (event) => {
 renderMeasureSelect("");
@@ -1418,7 +1489,13 @@ const volume = quantity === "" ? null : calculateVolumeM3(measure, quantity);
 document.getElementById("input-volume-m3").value = volume === null ? "" : formatVolumeValue(volume);
 }
 
-document.getElementById("select-medida").addEventListener("input", updateVolumePreview);
+document.getElementById("select-medida").addEventListener("input", () => {
+const select = document.getElementById("select-medida-disponivel");
+if (select.value !== document.getElementById("select-medida").value) {
+select.value = "";
+}
+updateVolumePreview();
+});
 document.getElementById("select-medida").addEventListener("change", updateVolumePreview);
 
 const inputReceiptDate = document.getElementById("input-data-recebimento");
@@ -1880,7 +1957,7 @@ key === "tipos" ? "Novo nome do tipo de item:" :
 current
 );
 if (!value || !value.trim()) return;
-const nextValue = value.trim();
+const nextValue = key === "clientes" ? formatClientName(value) : value.trim();
 if (state[key].some((item, itemIndex) =>
 itemIndex !== index &&
 item.toLocaleLowerCase("pt-BR") === nextValue.toLocaleLowerCase("pt-BR")
@@ -2018,7 +2095,7 @@ e.preventDefault();
 if (form.id === "form-add-measure") return;
 const listKey = form.dataset.list;
 const input = form.querySelector("input");
-const val = input.value.trim();
+const val = listKey === "clientes" ? formatClientName(input.value) : input.value.trim();
 if (!val) return;
 
 if (!state[listKey].some((x) => x.toLowerCase() === val.toLowerCase())) {
@@ -2074,7 +2151,7 @@ tipos: "select-item-type"
 };
 const novo = prompt(labels[target]);
 if (!novo || !novo.trim()) return;
-const clean = novo.trim();
+const clean = target === "clientes" ? formatClientName(novo) : novo.trim();
 if (!state[target].some((x) => x.toLowerCase() === clean.toLowerCase())) {
 state[target].push(clean);
 if (target === "tipos" && !state.medidasPorTipo[clean]) {

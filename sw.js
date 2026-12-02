@@ -1,9 +1,9 @@
-const CACHE_NAME = "conferencia-madeiras-v41";
+const CACHE_NAME = "conferencia-madeiras-v43";
 const APP_SHELL = [
-  "./?v=41",
-  "./index.html?v=41",
-  "./style.css?v=41",
-  "./app.js?v=41",
+  "./?v=43",
+  "./index.html?v=43",
+  "./style.css?v=43",
+  "./app.js?v=43",
   "./manifest.json",
   "./icon.svg"
 ];
@@ -46,7 +46,7 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
 
         if (event.request.mode === "navigate") {
-          const offlinePage = await caches.match(new URL("./index.html?v=41", self.registration.scope));
+          const offlinePage = await caches.match(new URL("./index.html?v=43", self.registration.scope));
           if (offlinePage) return offlinePage;
         }
 
