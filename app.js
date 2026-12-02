@@ -1003,7 +1003,6 @@ renderStandardLists();
 renderTable();
 renderBoxHistory();
 renderDashboard();
-renderMovements();
 } finally {
 applyingRemoteState = false;
 }
@@ -1216,29 +1215,6 @@ function getInventoryItem(id) {
 return state.itensEstoque.find((item) => item.id === id);
 }
 
-function getInventoryLabel(item) {
-if (!item) return "Item removido";
-return [item.nome || "Item sem nome", item.medida].filter(Boolean).join(" — ");
-}
-
-function getCategoryLabel(category) {
-const labels = {
-madeira: "Madeira",
-pregos: "Pregos",
-pallet: "Pallet",
-box: "Box",
-outro: "Outro"
-};
-return labels[category] || category || "Sem categoria";
-}
-
-function getItemBalance(itemId, movements = state.movimentacoes) {
-return movements.reduce((balance, movement) => {
-if (movement.itemId !== itemId) return balance;
-return balance + (movement.operacao === "entrada" ? 1 : -1) * Number(movement.quantidade);
-}, 0);
-}
-
 function getProductionStockKey(tipoItem, medida) {
 return JSON.stringify([
 String(tipoItem || "").trim().toLocaleLowerCase("pt-BR"),
@@ -1326,7 +1302,6 @@ const selectItemType = document.getElementById("select-item-type");
 const selectMedida = document.getElementById("select-medida");
 const filterCliente = document.getElementById("filter-cliente");
 const filterTipo = document.getElementById("filter-tipo");
-const movementItem = document.getElementById("mov-item");
 
 const curCliente = selectCliente.value;
 const curTipo = selectTipo.value;
@@ -1334,7 +1309,6 @@ const curItemType = selectItemType.value;
 const curMedida = selectMedida.value;
 const curFCliente = filterCliente.value;
 const curFTipo = filterTipo.value;
-const curMovementItem = movementItem.value;
 const conferenceTypes = [...state.tipos];
 if (!conferenceTypes.some((type) => type.trim().toLocaleLowerCase("pt-BR") === "box")) {
 conferenceTypes.push("Box");
@@ -1351,7 +1325,6 @@ refreshProductionComponentOptions();
 fillSelect(filterCliente, state.clientes, "Todos os clientes", curFCliente);
 fillSelect(filterTipo, conferenceTypes, "Todos os itens", curFTipo);
 updateVolumePreview();
-renderInventorySelects(curMovementItem);
 }
 
 function renderItemTypeSelect(selectedValue = document.getElementById("select-item-type").value) {
@@ -1653,28 +1626,6 @@ conferenceDatePicker,
 document.getElementById("btn-data-picker")
 );
 
-function renderInventorySelects(selectedItemId = document.getElementById("mov-item").value) {
-const select = document.getElementById("mov-item");
-select.innerHTML = '<option value="">Selecione um item...</option>';
-state.itensEstoque.forEach((item) => {
-const option = document.createElement("option");
-option.value = item.id;
-option.textContent = `${getCategoryLabel(item.categoria)} — ${getInventoryLabel(item)}`;
-option.selected = item.id === selectedItemId;
-select.appendChild(option);
-});
-updateMovementUnitHint();
-}
-
-function updateMovementUnitHint() {
-const item = getInventoryItem(document.getElementById("mov-item").value);
-document.getElementById("mov-unit-hint").textContent = item
-? "Informe a quantidade da movimentação."
-: state.itensEstoque.length
-? "Selecione o item para informar a quantidade."
-: "Cadastre componentes na aba Produção para movimentar o estoque.";
-}
-
 function fillSelect(selectEl, items, placeholder, selectedValue) {
 selectEl.innerHTML = `<option value="">${placeholder}</option>`;
 items.forEach((item) => {
@@ -1889,7 +1840,6 @@ renderList("medidas", "list-medidas");
 renderClientMeasures();
 refreshProductionComponentOptions();
 renderProductionRecipes();
-renderInventorySelects();
 }
 
 document.getElementById("select-edit-box").addEventListener("change", (event) => {
@@ -2965,87 +2915,6 @@ document.getElementById("empty-stock").classList.toggle("hidden", summary.length
 renderProductionDashboard(dailyStock.balances);
 }
 
-function renderMovements() {
-const tbody = document.getElementById("tbody-movimentacoes");
-const movements = [...state.movimentacoes].sort((a, b) =>
-b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
-
-tbody.innerHTML = movements.map((movement) => `
-<tr>
-<td>${formatDateBR(movement.data)}</td>
-<td><span class="movement-type ${movement.operacao}">${movement.operacao === "entrada" ? "Entrada" : "Saída"}</span></td>
-<td>${escapeHTML(getCategoryLabel(getInventoryItem(movement.itemId)?.categoria ?? "outro"))}</td>
-<td>${escapeHTML(getInventoryLabel(getInventoryItem(movement.itemId)))}</td>
-<td class="num">${formatQuantity(movement.quantidade)}</td>
-<td>${escapeHTML(movement.observacao)}</td>
-<td class="actions-col"><button type="button" class="btn-icon delete delete-movement" data-id="${escapeHTML(movement.id)}">Excluir</button></td>
-</tr>
-`).join("");
-
-document.getElementById("empty-movements").classList.toggle("hidden", movements.length > 0);
-tbody.querySelectorAll(".delete-movement").forEach((button) => {
-button.addEventListener("click", () => deleteMovement(button.dataset.id));
-});
-}
-
-function deleteMovement(id) {
-const movement = state.movimentacoes.find((entry) => entry.id === id);
-if (!movement) return;
-if (movement.operacao === "entrada" &&
-getItemBalance(movement.itemId) - Number(movement.quantidade) < 0) {
-showToast("Não é possível excluir: há saídas que dependem desta entrada.");
-return;
-}
-if (!window.confirm("Excluir esta movimentação de madeira?")) return;
-
-const movements = state.movimentacoes.filter((entry) => entry.id !== id);
-if (!saveState({ ...state, movimentacoes: movements })) return;
-state.movimentacoes = movements;
-renderDashboard();
-renderMovements();
-showToast("Movimentação excluída.");
-}
-
-document.getElementById("form-movimentacao").addEventListener("submit", (event) => {
-event.preventDefault();
-const operacao = document.getElementById("mov-tipo-operacao").value;
-const itemId = document.getElementById("mov-item").value;
-const quantidade = Number(document.getElementById("mov-quantidade").value);
-if (!Number.isFinite(quantidade) || quantidade <= 0) {
-showToast("Informe uma quantidade maior que zero.");
-return;
-}
-
-if (operacao === "saida") {
-const disponivel = getItemBalance(itemId);
-if (quantidade > disponivel) {
-const item = getInventoryItem(itemId);
-showToast(`Estoque insuficiente. Disponível: ${formatQuantity(disponivel)}.`);
-return;
-}
-}
-
-const movement = {
-id: createEntryId("madeira"),
-operacao,
-itemId,
-quantidade,
-data: document.getElementById("mov-data").value,
-observacao: document.getElementById("mov-observacao").value.trim()
-};
-const movements = [movement, ...state.movimentacoes];
-if (!saveState({ ...state, movimentacoes: movements })) return;
-state.movimentacoes = movements;
-event.currentTarget.reset();
-document.getElementById("mov-data").value = getTodayISO();
-updateMovementUnitHint();
-renderDashboard();
-renderMovements();
-showToast(operacao === "entrada" ? "Entrada no estoque registrada." : "Saída do estoque registrada.");
-});
-
-document.getElementById("mov-item").addEventListener("change", updateMovementUnitHint);
-
 document.getElementById("production-client").addEventListener("change", refreshProductionComponentOptions);
 document.getElementById("btn-add-production-component").addEventListener("click", () => {
 const components = collectProductionComponents();
@@ -3114,8 +2983,6 @@ resetProductionForm();
 renderSelects();
 renderProductionRecipes();
 renderDashboard();
-renderMovements();
-updateMovementUnitHint();
 showToast(recipeId ? "Composição atualizada." : "Composição cadastrada.");
 });
 
@@ -3207,9 +3074,7 @@ renderSelects();
 renderStandardLists();
 renderTable();
 renderBoxHistory();
-document.getElementById("mov-data").value = getTodayISO();
 renderDashboard();
-renderMovements();
 renderProductionRecipes();
 showToast("Backup restaurado com sucesso!");
 } catch (error) {
@@ -3250,13 +3115,11 @@ showToast("Modo offline indisponível. Abra pelo endereço HTTPS ou localhost.")
 inputConferenceDate.value = formatDateBR(getTodayISO());
 conferenceDatePicker.value = getTodayISO();
 receiptDatePicker.max = getTodayISO();
-document.getElementById("mov-data").value = getTodayISO();
 renderSelects();
 renderStandardLists();
 renderTable();
 renderBoxHistory();
 renderDashboard();
-renderMovements();
 renderProductionComponentRows();
 renderProductionRecipes();
 initializeSyncControls();

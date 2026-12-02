@@ -582,24 +582,6 @@ font-size: 0.72rem;
 color: var(--text-muted);
 }
 
-.movement-type {
-display: inline-block;
-padding: 3px 8px;
-border-radius: 999px;
-font-size: 0.8rem;
-font-weight: 700;
-}
-
-.movement-type.entrada {
-background: #dcfce7;
-color: #166534;
-}
-
-.movement-type.saida {
-background: #fee2e2;
-color: #991b1b;
-}
-
 /* Filters & Toolbar */
 .toolbar {
 display: flex;
