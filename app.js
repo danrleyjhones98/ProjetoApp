@@ -1,6 +1,8 @@
 const STORAGE_KEY = "conferencia_madeiras_v1";
 const SYNC_CONFIG_KEY = "conferencia_madeiras_sync_config_v1";
 const SYNC_METADATA_KEY = "conferencia_madeiras_sync_metadata_v1";
+const SAME_ORIGIN_SYNC_ENDPOINT = "same-origin";
+const SYNC_POLL_INTERVAL_MS = 5000;
 const BOX_MODEL_VALUE_PREFIX = "box-model:";
 const BOX_ENTRY_VALUE_PREFIX = "box-entry:";
 const LEGACY_TYPE_VALUE_PREFIX = "legacy-type:";
@@ -138,17 +140,18 @@ movimentacoes: [],
 lancamentosFinanceiros: [],
 itensEstoque: [],
 modelosBox: [],
-receitasProducao: []
+receitasProducao: [],
+capacidadesCarga: []
 };
 
 let state = loadState();
 let syncConfig = loadSyncConfig();
 let syncMetadata = loadSyncMetadata();
 let manualTotalOverride = false;
-let legacyBoxQuantityWithoutPackages = false;
 let syncTimer;
 let syncInProgress = false;
 let applyingRemoteState = false;
+let lastBackgroundSyncError = "";
 let editingClientMeasure = null;
 
 function createDefaultState() {
@@ -167,7 +170,8 @@ movimentacoes: [],
 lancamentosFinanceiros: [],
 itensEstoque: [],
 modelosBox: [],
-receitasProducao: []
+receitasProducao: [],
+capacidadesCarga: []
 });
 }
 
@@ -327,6 +331,10 @@ cliente: normalizeName(record.cliente)
 receitasProducao: sourceState.receitasProducao.map((recipe) => ({
 ...recipe,
 cliente: normalizeName(recipe.cliente)
+})),
+capacidadesCarga: (sourceState.capacidadesCarga || []).map((capacity) => ({
+...capacity,
+cliente: normalizeName(capacity.cliente)
 }))
 };
 }
@@ -521,6 +529,7 @@ record.modeloBoxId === undefined &&
 )) &&
 typeof record.dataConferencia === "string" &&
 (record.conferente === undefined || typeof record.conferente === "string") &&
+(record.qtdTotalManual === undefined || typeof record.qtdTotalManual === "boolean") &&
 Number.isFinite(Number(record.qtdPacotes)) &&
 Number.isFinite(Number(record.qtdPorPacote)) &&
 Number.isFinite(Number(record.qtdTotalContada)) &&
@@ -652,6 +661,19 @@ throw new Error("Uma ou mais composições de produção são inválidas.");
 const recipeIds = new Set(productionRecipes.map((recipe) => recipe.id));
 if (recipeIds.size !== productionRecipes.length) {
 throw new Error("Há composições de produção com identificadores repetidos.");
+}
+const loadCapacities = candidate.capacidadesCarga === undefined ? [] : candidate.capacidadesCarga;
+if (!Array.isArray(loadCapacities) || !loadCapacities.every((capacity) =>
+capacity &&
+typeof capacity.cliente === "string" &&
+capacity.cliente.trim() !== "" &&
+Number.isSafeInteger(capacity.palletsPorCarga) &&
+capacity.palletsPorCarga > 0
+)) {
+throw new Error("Uma ou mais capacidades de carga são inválidas.");
+}
+if (new Set(loadCapacities.map((capacity) => capacity.cliente)).size !== loadCapacities.length) {
+throw new Error("Há capacidades de carga repetidas para o mesmo cliente.");
 }
 
 const types = candidate.tipos ? [...candidate.tipos] : [...fallback.tipos];
@@ -808,7 +830,8 @@ movimentacoes: movements,
 lancamentosFinanceiros: financialEntries,
 itensEstoque: inventoryItems,
 modelosBox: boxModels,
-receitasProducao: productionRecipes
+receitasProducao: productionRecipes,
+capacidadesCarga: loadCapacities
 };
 }
 
@@ -899,7 +922,7 @@ localStorage.setItem(SYNC_METADATA_KEY, JSON.stringify(metadata));
 syncMetadata = metadata;
 } catch (error) {
 console.error("Não foi possível salvar o controle da sincronização.", error);
-throw new Error("A nuvem foi atualizada, mas não foi possível salvar o controle local da sincronização.");
+throw new Error("O servidor foi atualizado, mas não foi possível salvar o controle local da sincronização.");
 }
 }
 
@@ -909,7 +932,7 @@ if (!badge) return;
 badge.textContent = message;
 badge.className = `badge-${status}`;
 badge.title = status === "online"
-? "Dados sincronizados com o repositório privado."
+? "Dados sincronizados com o servidor configurado."
 : status === "syncing"
 ? "Sincronização em andamento."
 : status === "error"
@@ -919,19 +942,38 @@ const syncStatus = document.getElementById("sync-status");
 if (syncStatus) syncStatus.textContent = message;
 }
 
+function isTemporaryCloudflareUrl(value) {
+try {
+const url = new URL(value);
+return url.protocol === "https:" && url.hostname.endsWith(".trycloudflare.com");
+} catch {
+return false;
+}
+}
+
 function saveSyncConfig(endpoint, accessKey) {
 let parsedUrl;
 try {
 parsedUrl = new URL(endpoint);
 } catch {
-throw new Error("Informe o endereço válido do Cloudflare Worker.");
+throw new Error("Informe um endereço válido para o servidor de sincronização.");
 }
-if (parsedUrl.protocol !== "https:" || parsedUrl.pathname !== "/" || parsedUrl.search || parsedUrl.hash) {
-throw new Error("O endereço deve ser a URL HTTPS principal do Worker, sem caminhos.");
+const isSecureEndpoint = parsedUrl.protocol === "https:";
+const isSameOriginEndpoint = parsedUrl.origin === window.location.origin;
+const isSameOriginLocalEndpoint = parsedUrl.protocol === "http:" &&
+window.location.protocol === "http:" &&
+isSameOriginEndpoint;
+if ((!isSecureEndpoint && !isSameOriginLocalEndpoint) ||
+  parsedUrl.pathname !== "/" || parsedUrl.search || parsedUrl.hash ||
+  parsedUrl.username || parsedUrl.password) {
+throw new Error("Use a URL HTTPS do serviço ou, no servidor local, o mesmo endereço HTTP deste app.");
 }
 if (accessKey.length < 32) throw new Error("A chave de acesso precisa ter pelo menos 32 caracteres.");
 
-const config = { endpoint: parsedUrl.origin, accessKey };
+const config = {
+endpoint: isSameOriginEndpoint ? SAME_ORIGIN_SYNC_ENDPOINT : parsedUrl.origin,
+accessKey
+};
 try {
 localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(config));
 } catch (error) {
@@ -939,6 +981,14 @@ console.error("Não foi possível guardar a configuração da sincronização.",
 throw new Error("Não foi possível salvar a configuração neste aparelho.");
 }
 if (syncConfig && syncConfig.endpoint !== config.endpoint) {
+const canKeepSyncMetadata = syncMetadata &&
+syncMetadata.endpoint === syncConfig.endpoint &&
+config.endpoint === SAME_ORIGIN_SYNC_ENDPOINT &&
+(syncConfig.endpoint.startsWith("http://") ||
+isTemporaryCloudflareUrl(syncConfig.endpoint) && isTemporaryCloudflareUrl(window.location.origin));
+if (canKeepSyncMetadata) {
+setSyncMetadata({ ...syncMetadata, endpoint: config.endpoint });
+} else {
 try {
 localStorage.removeItem(SYNC_METADATA_KEY);
 } catch (error) {
@@ -947,12 +997,16 @@ throw new Error("Não foi possível atualizar a configuração neste aparelho.")
 }
 syncMetadata = null;
 }
+}
 syncConfig = config;
 }
 
 async function requestSyncApi(method, body) {
 if (!syncConfig) throw new Error("Configure primeiro a sincronização segura.");
-const response = await fetch(`${syncConfig.endpoint}/data`, {
+const endpoint = syncConfig.endpoint === SAME_ORIGIN_SYNC_ENDPOINT
+? window.location.origin
+: syncConfig.endpoint;
+const response = await fetch(`${endpoint}/data`, {
 method,
 headers: {
 Authorization: `Bearer ${syncConfig.accessKey}`,
@@ -1008,19 +1062,19 @@ applyingRemoteState = false;
 }
 }
 
-async function synchronizeData(mode = "auto", localState = state) {
+async function synchronizeData(mode = "auto", localState = state, background = false) {
 if (syncInProgress) throw new Error("Já existe uma sincronização em andamento.");
 if (!syncConfig) throw new Error("Configure primeiro o endereço e a chave da sincronização.");
 syncInProgress = true;
-setSyncStatus("Sincronizando...", "syncing");
+if (!background) setSyncStatus("Sincronizando...", "syncing");
 try {
 const remote = await requestSyncApi("GET");
 if (remote.state !== null && (typeof remote.state !== "object" || !Array.isArray(remote.state.registros))) {
-throw new Error("Os dados recebidos da nuvem não têm um formato válido.");
+throw new Error("Os dados recebidos do servidor não têm um formato válido.");
 }
 
 if (mode === "download") {
-if (!remote.state) throw new Error("Ainda não há dados salvos na nuvem.");
+if (!remote.state) throw new Error("Ainda não há dados salvos no servidor.");
 refreshAfterCloudLoad(remote.state);
 setSyncMetadata({
 endpoint: syncConfig.endpoint,
@@ -1033,7 +1087,7 @@ await writeCloudState(localState, remote.revision);
 await writeCloudState(localState, null);
 } else if (!syncMetadata || syncMetadata.endpoint !== syncConfig.endpoint) {
 if (!isDefaultAppState(localState)) {
-throw new Error("Há dados neste aparelho e na nuvem. Escolha enviar este aparelho ou baixar os dados da nuvem.");
+throw new Error("Há dados neste aparelho e no servidor. Escolha enviar este aparelho ou baixar os dados do servidor.");
 }
 refreshAfterCloudLoad(remote.state);
 setSyncMetadata({
@@ -1053,7 +1107,7 @@ revision: remote.revision,
 snapshot: serializedState(state)
 });
 } else {
-throw new Error("A nuvem e este aparelho têm alterações diferentes. Escolha enviar este aparelho ou baixar os dados da nuvem.");
+throw new Error("O servidor e este aparelho têm alterações diferentes. Escolha enviar este aparelho ou baixar os dados do servidor.");
 }
 setSyncStatus("Sincronizado", "online");
 } catch (error) {
@@ -1081,6 +1135,53 @@ showToast(`${error.message} Os dados continuam salvos neste aparelho.`);
 }, 1200);
 }
 
+function initializeCloudflareTunnelLink() {
+const status = document.getElementById("cloudflare-tunnel-status");
+const link = document.getElementById("cloudflare-tunnel-link");
+if (!status || !link) return;
+
+const refreshLink = async () => {
+try {
+const response = await fetch("./tunnel-status", { cache: "no-store" });
+if (!response.ok) throw new Error(`Não foi possível consultar o túnel (HTTP ${response.status}).`);
+const result = await response.json();
+if (typeof result.url !== "string") {
+link.removeAttribute("href");
+link.classList.add("hidden");
+status.textContent = "Túnel temporário aguardando inicialização.";
+return;
+}
+const url = new URL(result.url);
+if (url.protocol !== "https:" || !url.hostname.endsWith(".trycloudflare.com")) {
+throw new Error("O servidor retornou um endereço temporário inválido.");
+}
+link.href = url.href;
+link.textContent = url.href;
+link.classList.remove("hidden");
+status.textContent = "Link temporário ativo. Ele muda quando o túnel reinicia.";
+} catch (error) {
+status.textContent = "Não foi possível consultar o link temporário.";
+console.error("Falha ao consultar o túnel do Cloudflare.", error);
+}
+};
+
+refreshLink();
+window.setInterval(refreshLink, SYNC_POLL_INTERVAL_MS);
+}
+
+async function syncInBackground() {
+if (!syncConfig || !navigator.onLine || syncInProgress) return;
+try {
+await synchronizeData("auto", state, true);
+lastBackgroundSyncError = "";
+} catch (error) {
+if (lastBackgroundSyncError !== error.message) {
+console.error("A sincronização automática falhou.", error);
+lastBackgroundSyncError = error.message;
+}
+}
+}
+
 function initializeSyncControls() {
 const form = document.getElementById("form-sync-settings");
 const endpointInput = document.getElementById("sync-worker-url");
@@ -1090,30 +1191,47 @@ const downloadButton = document.getElementById("btn-sync-download");
 const uploadButton = document.getElementById("btn-sync-upload");
 if (!form || !endpointInput || !accessKeyInput) return;
 
-if (syncConfig) {
-endpointInput.value = syncConfig.endpoint;
-accessKeyInput.value = syncConfig.accessKey;
-setSyncStatus(syncMetadata ? "Sincronização configurada" : "Pronto para sincronizar");
+if (syncConfig && isTemporaryCloudflareUrl(window.location.origin) &&
+syncConfig.endpoint !== SAME_ORIGIN_SYNC_ENDPOINT &&
+(syncConfig.endpoint.startsWith("http://") || isTemporaryCloudflareUrl(syncConfig.endpoint))) {
+try {
+saveSyncConfig(window.location.origin, syncConfig.accessKey);
+} catch (error) {
+console.error("Não foi possível adaptar a configuração ao link temporário.", error);
+showToast(error.message);
+}
 }
 
+if (syncConfig) {
+endpointInput.value = syncConfig.endpoint === SAME_ORIGIN_SYNC_ENDPOINT
+? window.location.origin
+: syncConfig.endpoint;
+accessKeyInput.value = syncConfig.accessKey;
+setSyncStatus(syncMetadata ? "Sincronização configurada" : "Pronto para sincronizar");
+window.setTimeout(syncInBackground, 0);
+}
+initializeCloudflareTunnelLink();
+
 window.addEventListener("online", () => {
-if (!syncConfig || !syncMetadata) return;
-synchronizeData().catch((error) => {
-console.error("A sincronização após reconectar falhou.", error);
-showToast(`${error.message} Os dados continuam salvos neste aparelho.`);
-});
+syncInBackground();
 });
 
 window.addEventListener("offline", () => {
 if (syncConfig) setSyncStatus("Sem conexão — dados no aparelho", "error");
 });
 
+document.addEventListener("visibilitychange", () => {
+if (document.visibilityState === "visible") syncInBackground();
+});
+window.setInterval(syncInBackground, SYNC_POLL_INTERVAL_MS);
+
 form.addEventListener("submit", (event) => {
 event.preventDefault();
 try {
 saveSyncConfig(endpointInput.value.trim(), accessKeyInput.value);
 setSyncStatus("Sincronização configurada");
-showToast("Configuração salva neste aparelho. Toque em Sincronizar agora.");
+showToast("Configuração salva. Sincronização automática iniciada.");
+syncInBackground();
 } catch (error) {
 showToast(error.message);
 }
@@ -1130,10 +1248,10 @@ showToast(error.message);
 });
 
 downloadButton.addEventListener("click", async () => {
-if (!confirm("Substituir os dados deste aparelho pelos dados salvos na nuvem?")) return;
+if (!confirm("Substituir os dados deste aparelho pelos dados salvos no servidor?")) return;
 try {
 await synchronizeData("download");
-showToast("Dados da nuvem carregados neste aparelho.");
+showToast("Dados do servidor carregados neste aparelho.");
 } catch (error) {
 console.error("Falha ao baixar os dados.", error);
 showToast(error.message);
@@ -1141,10 +1259,10 @@ showToast(error.message);
 });
 
 uploadButton.addEventListener("click", async () => {
-if (!confirm("Substituir todos os dados da nuvem pelos dados deste aparelho? Essa ação pode apagar alterações feitas em outros aparelhos.")) return;
+if (!confirm("Substituir todos os dados do servidor pelos dados deste aparelho? Essa ação pode apagar alterações feitas em outros aparelhos.")) return;
 try {
 await synchronizeData("upload");
-showToast("Dados deste aparelho enviados para a nuvem.");
+showToast("Dados deste aparelho enviados para o servidor.");
 } catch (error) {
 console.error("Falha ao enviar os dados.", error);
 showToast(error.message);
@@ -1222,6 +1340,10 @@ String(medida || "").trim().toLocaleLowerCase("pt-BR")
 ]);
 }
 
+function getProductionClientStockKey(cliente, tipoItem, medida) {
+return JSON.stringify([String(cliente || "").trim().toLocaleLowerCase("pt-BR"), getProductionStockKey(tipoItem, medida)]);
+}
+
 function getDailyStockSummary() {
 const latestByBox = new Map();
 state.registros.forEach((record) => {
@@ -1236,24 +1358,28 @@ latestByBox.set(boxId, record);
 });
 
 const summary = new Map();
-const addMaterial = (tipoItem, medida) => {
-const key = getProductionStockKey(tipoItem, medida);
+const addMaterial = (cliente, tipoItem, medida) => {
+const key = getProductionClientStockKey(cliente, tipoItem, medida);
 if (!summary.has(key)) {
-summary.set(key, { tipoItem, medida, boxes: 0, saldo: 0 });
+summary.set(key, { cliente, tipoItem, medida, boxes: 0, saldo: 0, volumeM3: 0, volumeCalculavel: true });
 }
 return summary.get(key);
 };
 
 latestByBox.forEach((record) => {
-const row = addMaterial(record.tipoItem, record.medida);
+const row = addMaterial(record.cliente, record.tipoItem, record.medida);
 row.boxes += 1;
 row.saldo += Number(record.qtdTotalContada);
+const volume = calculateVolumeM3(record.medida, record.qtdTotalContada);
+if (volume === null) row.volumeCalculavel = false;
+else row.volumeM3 += volume;
 });
 state.receitasProducao.forEach((recipe) => {
-recipe.componentes.forEach((component) => addMaterial(component.tipoItem, component.medida));
+recipe.componentes.forEach((component) => addMaterial(recipe.cliente, component.tipoItem, component.medida));
 });
 
 const rows = [...summary.values()].sort((a, b) =>
+a.cliente.localeCompare(b.cliente, "pt-BR") ||
 a.tipoItem.localeCompare(b.tipoItem, "pt-BR") ||
 a.medida.localeCompare(b.medida, "pt-BR"));
 return {
@@ -1263,14 +1389,21 @@ latestDate: [...latestByBox.values()].reduce(
 ""
 ),
 rows,
-balances: new Map(rows.map((row) => [getProductionStockKey(row.tipoItem, row.medida), row.saldo]))
+balances: new Map(rows.map((row) => [
+getProductionClientStockKey(row.cliente, row.tipoItem, row.medida),
+row.saldo
+])),
+volumes: new Map(rows.map((row) => [
+getProductionClientStockKey(row.cliente, row.tipoItem, row.medida),
+row.volumeCalculavel ? row.volumeM3 : null
+]))
 };
 }
 
 // Tabs
 document.querySelectorAll(".tab-btn").forEach((btn) => {
 btn.addEventListener("click", () => {
-switchTab(btn.dataset.tab);
+switchTab(btn.dataset.tab, true);
 });
 });
 
@@ -1283,14 +1416,16 @@ document.getElementById("select-tipo").value = `${BOX_ENTRY_VALUE_PREFIX}${box.i
 showToast(`${box.name} incluído e selecionado.`);
 });
 
-function switchTab(tabId) {
+function switchTab(tabId, toggleCurrent = false) {
+const activeTab = document.querySelector(".tab-btn.active")?.dataset.tab;
+const nextTabId = toggleCurrent && activeTab === tabId ? "" : tabId;
 document.querySelectorAll(".tab-btn").forEach((b) => {
-const active = b.dataset.tab === tabId;
+const active = b.dataset.tab === nextTabId;
 b.classList.toggle("active", active);
 b.setAttribute("aria-selected", active ? "true" : "false");
 });
 document.querySelectorAll(".tab-panel").forEach((panel) => {
-panel.classList.toggle("active", panel.id === tabId);
+panel.classList.toggle("active", panel.id === nextTabId);
 });
 }
 
@@ -1302,6 +1437,7 @@ const selectItemType = document.getElementById("select-item-type");
 const selectMedida = document.getElementById("select-medida");
 const filterCliente = document.getElementById("filter-cliente");
 const filterTipo = document.getElementById("filter-tipo");
+const loadCapacityClient = document.getElementById("client-load-capacity-client");
 
 const curCliente = selectCliente.value;
 const curTipo = selectTipo.value;
@@ -1309,6 +1445,7 @@ const curItemType = selectItemType.value;
 const curMedida = selectMedida.value;
 const curFCliente = filterCliente.value;
 const curFTipo = filterTipo.value;
+const curLoadCapacityClient = loadCapacityClient.value;
 const conferenceTypes = [...state.tipos];
 if (!conferenceTypes.some((type) => type.trim().toLocaleLowerCase("pt-BR") === "box")) {
 conferenceTypes.push("Box");
@@ -1324,6 +1461,8 @@ refreshProductionComponentOptions();
 
 fillSelect(filterCliente, state.clientes, "Todos os clientes", curFCliente);
 fillSelect(filterTipo, conferenceTypes, "Todos os itens", curFTipo);
+fillSelect(loadCapacityClient, state.clientes, "Selecione um cliente...", curLoadCapacityClient);
+updateLoadCapacityInput();
 updateVolumePreview();
 }
 
@@ -1611,7 +1750,10 @@ input.value = picker.value ? formatDateBR(picker.value) : "";
 
 button.addEventListener("click", () => {
 if (typeof picker.showPicker === "function") picker.showPicker();
-else picker.click();
+else {
+picker.focus();
+picker.click();
+}
 });
 }
 
@@ -1971,6 +2113,7 @@ delete nextMeasuresByClient[item];
 const nextState = {
 ...state,
 clientes: state.clientes.filter((client) => client !== item),
+capacidadesCarga: state.capacidadesCarga.filter((capacity) => capacity.cliente !== item),
 medidasPorClienteETipo: nextMeasuresByClientAndType,
 medidasPadraoPorClienteETipo: nextDefaults,
 medidasPorCliente: nextMeasuresByClient
@@ -2057,6 +2200,9 @@ delete nextByClient[current];
 const nextState = {
 ...state,
 clientes: state.clientes.map((item, itemIndex) => itemIndex === index ? nextValue : item),
+capacidadesCarga: state.capacidadesCarga.map((capacity) =>
+capacity.cliente === current ? { ...capacity, cliente: nextValue } : capacity
+),
 medidasPadraoPorClienteETipo: nextDefaults,
 medidasPorClienteETipo: nextMeasuresByClientAndType,
 medidasPorCliente: nextByClient,
@@ -2246,19 +2392,34 @@ const inputUnidPacote = document.getElementById("input-unid-pacote");
 const inputLinhasPacote = document.getElementById("input-linhas-pacote");
 const inputColunasPacote = document.getElementById("input-colunas-pacote");
 const inputTotal = document.getElementById("input-total");
-const totalModeTag = document.getElementById("total-mode-tag");
+const autoTotalButton = document.getElementById("btn-total-auto");
+const manualTotalButton = document.getElementById("btn-total-manual");
 
 function updateAutoTotal() {
-if (manualTotalOverride && !legacyBoxQuantityWithoutPackages) return;
-manualTotalOverride = false;
-legacyBoxQuantityWithoutPackages = false;
+if (manualTotalOverride) return;
 const p = Number(inputPacotes.value) || 0;
 const u = Number(inputUnidPacote.value) || 0;
 inputTotal.value = p * u > 0 ? p * u : "";
-totalModeTag.textContent = "Auto";
-totalModeTag.className = "tag-auto";
+updateTotalModeControls();
 updateVolumePreview();
 }
+
+function updateTotalModeControls() {
+autoTotalButton.classList.toggle("active", !manualTotalOverride);
+autoTotalButton.setAttribute("aria-pressed", manualTotalOverride ? "false" : "true");
+manualTotalButton.classList.toggle("active", manualTotalOverride);
+manualTotalButton.setAttribute("aria-pressed", manualTotalOverride ? "true" : "false");
+}
+
+autoTotalButton.addEventListener("click", () => {
+manualTotalOverride = false;
+updateAutoTotal();
+});
+
+manualTotalButton.addEventListener("click", () => {
+manualTotalOverride = true;
+updateTotalModeControls();
+});
 
 inputPacotes.addEventListener("input", updateAutoTotal);
 inputUnidPacote.addEventListener("input", updateAutoTotal);
@@ -2283,9 +2444,7 @@ inputColunasPacote.addEventListener("input", updatePackageGrid);
 
 inputTotal.addEventListener("input", () => {
 manualTotalOverride = true;
-legacyBoxQuantityWithoutPackages = false;
-totalModeTag.textContent = "Manual";
-totalModeTag.className = "tag-manual";
+updateTotalModeControls();
 updateVolumePreview();
 });
 
@@ -2356,6 +2515,7 @@ qtdLinhasPorPacote: packageLines,
 qtdColunasPorPacote: packageColumns
 } : {}),
 qtdTotalContada: totalQuantity || 0,
+qtdTotalManual: manualTotalOverride,
 dataRecebimento: receiptDate,
 dataConferencia: conferenceDate,
 conferente: document.getElementById("input-conferente").value.trim(),
@@ -2402,9 +2562,7 @@ inputUnidPacote.readOnly = false;
 inputTotal.value = "";
 updateVolumePreview();
 manualTotalOverride = false;
-legacyBoxQuantityWithoutPackages = false;
-totalModeTag.textContent = "Auto";
-totalModeTag.className = "tag-auto";
+updateTotalModeControls();
 inputConferenceDate.value = formatDateBR(getTodayISO());
 conferenceDatePicker.value = getTodayISO();
 document.getElementById("input-conferente").value = "";
@@ -2613,10 +2771,10 @@ document.getElementById("input-conferente").value = r.conferente || "";
 inputReceiptDate.value = r.dataRecebimento ? formatDateBR(r.dataRecebimento) : "";
 receiptDatePicker.value = r.dataRecebimento || "";
 
-manualTotalOverride = r.qtdTotalContada !== r.qtdPacotes * r.qtdPorPacote;
-legacyBoxQuantityWithoutPackages = isBoxEntry && r.qtdPacotes === 0 && r.qtdPorPacote === 0;
-totalModeTag.textContent = manualTotalOverride ? "Manual" : "Auto";
-totalModeTag.className = manualTotalOverride ? "tag-manual" : "tag-auto";
+manualTotalOverride = r.qtdTotalManual === undefined
+? r.qtdTotalContada !== r.qtdPacotes * r.qtdPorPacote
+: r.qtdTotalManual;
+updateTotalModeControls();
 
 document.getElementById("form-title").textContent = isBoxEntry
 ? `Editando ${box.name}`
@@ -2778,7 +2936,10 @@ function renderProductionRecipes() {
 const tbody = document.getElementById("tbody-production-recipes");
 if (!tbody) return;
 tbody.innerHTML = "";
+const dailyStock = getDailyStockSummary();
 state.receitasProducao.forEach((recipe) => {
+const availability = getProductionAvailability(recipe, dailyStock.balances);
+const capacity = state.capacidadesCarga.find((entry) => entry.cliente === recipe.cliente);
 const row = document.createElement("tr");
 const palletCell = document.createElement("td");
 palletCell.textContent = recipe.nome;
@@ -2788,6 +2949,14 @@ const componentsCell = document.createElement("td");
 componentsCell.textContent = recipe.componentes.map((component) =>
 `${component.quantidadePorPallet} × ${component.tipoItem} (${component.medida})`
 ).join("; ");
+const palletsCell = document.createElement("td");
+palletsCell.className = "num";
+palletsCell.textContent = formatNumber(availability.possiblePallets);
+const loadsCell = document.createElement("td");
+loadsCell.className = "num";
+loadsCell.textContent = capacity
+? formatNumber(Math.ceil(availability.possiblePallets / capacity.palletsPorCarga))
+: "Cadastre a capacidade";
 const actionsCell = document.createElement("td");
 actionsCell.className = "actions-col";
 const editButton = document.createElement("button");
@@ -2801,16 +2970,65 @@ deleteButton.className = "btn-icon delete";
 deleteButton.textContent = "Excluir";
 deleteButton.addEventListener("click", () => deleteProductionRecipe(recipe.id));
 actionsCell.append(editButton, deleteButton);
-row.append(palletCell, clientCell, componentsCell, actionsCell);
+row.append(palletCell, clientCell, componentsCell, palletsCell, loadsCell, actionsCell);
 tbody.appendChild(row);
 });
 document.getElementById("empty-production-recipes").classList.toggle("hidden", state.receitasProducao.length > 0);
+renderLoadCapacities();
+}
+
+function updateLoadCapacityInput() {
+const client = document.getElementById("client-load-capacity-client").value;
+const capacity = state.capacidadesCarga.find((entry) => entry.cliente === client);
+document.getElementById("client-pallets-per-load").value = capacity ? capacity.palletsPorCarga : "";
+}
+
+function renderLoadCapacities() {
+const tbody = document.getElementById("tbody-client-load-capacities");
+if (!tbody) return;
+tbody.innerHTML = "";
+state.capacidadesCarga.forEach((capacity) => {
+const row = document.createElement("tr");
+const clientCell = document.createElement("td");
+clientCell.textContent = capacity.cliente;
+const quantityCell = document.createElement("td");
+quantityCell.className = "num";
+quantityCell.textContent = formatNumber(capacity.palletsPorCarga);
+const actionsCell = document.createElement("td");
+actionsCell.className = "actions-col";
+const editButton = document.createElement("button");
+editButton.type = "button";
+editButton.className = "btn-icon edit";
+editButton.textContent = "Editar";
+editButton.addEventListener("click", () => {
+document.getElementById("client-load-capacity-client").value = capacity.cliente;
+updateLoadCapacityInput();
+document.getElementById("client-load-capacity-form").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+const deleteButton = document.createElement("button");
+deleteButton.type = "button";
+deleteButton.className = "btn-icon delete";
+deleteButton.textContent = "Excluir";
+deleteButton.addEventListener("click", () => {
+if (!window.confirm(`Excluir a capacidade de carga de "${capacity.cliente}"?`)) return;
+const nextCapacities = state.capacidadesCarga.filter((entry) => entry.cliente !== capacity.cliente);
+if (!saveState({ ...state, capacidadesCarga: nextCapacities })) return;
+state.capacidadesCarga = nextCapacities;
+updateLoadCapacityInput();
+renderLoadCapacities();
+renderDashboard();
+});
+actionsCell.append(editButton, deleteButton);
+row.append(clientCell, quantityCell, actionsCell);
+tbody.appendChild(row);
+});
+document.getElementById("empty-client-load-capacities").classList.toggle("hidden", state.capacidadesCarga.length > 0);
 }
 
 function getProductionAvailability(recipe, dailyBalances) {
 const components = recipe.componentes.map((component) => {
 const available = Math.max(0, dailyBalances.get(
-getProductionStockKey(component.tipoItem, component.medida)
+getProductionClientStockKey(recipe.cliente, component.tipoItem, component.medida)
 ) || 0);
 return {
 ...component,
@@ -2824,11 +3042,12 @@ possiblePallets: Math.min(...components.map((component) => component.possiblePal
 };
 }
 
-function renderProductionDashboard(dailyBalances) {
+function renderProductionDashboard(dailyBalances, dailyVolumes) {
 const tbody = document.getElementById("tbody-production-dashboard");
 if (!tbody) return;
 tbody.innerHTML = "";
 state.receitasProducao.forEach((recipe) => {
+const capacity = state.capacidadesCarga.find((entry) => entry.cliente === recipe.cliente);
 const availability = getProductionAvailability(recipe, dailyBalances);
 const row = document.createElement("tr");
 const palletCell = document.createElement("td");
@@ -2836,19 +3055,31 @@ palletCell.textContent = recipe.nome;
 const clientCell = document.createElement("td");
 clientCell.textContent = recipe.cliente;
 const materialsCell = document.createElement("td");
-materialsCell.innerHTML = availability.components.map((component) =>
-`${escapeHTML(component.tipoItem)} (${escapeHTML(component.medida)}): ` +
-`${formatQuantity(component.available)} / ${formatQuantity(component.quantidadePorPallet)}`
-).join("<br>");
+materialsCell.innerHTML = availability.components.map((component) => {
+const stockKey = getProductionClientStockKey(recipe.cliente, component.tipoItem, component.medida);
+const volumeAvailable = dailyVolumes.get(stockKey);
+const volumePerPallet = calculateVolumeM3(component.medida, component.quantidadePorPallet);
+const volumeText = volumeAvailable === null || volumeAvailable === undefined || volumePerPallet === null
+? ""
+: `<br>${formatVolumeValue(volumeAvailable)} m³ disponível / ${formatVolumeValue(volumePerPallet)} m³ por pallet`;
+return `${escapeHTML(component.tipoItem)} (${escapeHTML(component.medida)}): ` +
+`${formatQuantity(component.available)} / ${formatQuantity(component.quantidadePorPallet)}` +
+volumeText;
+}).join("<br>");
 const possibleCell = document.createElement("td");
 possibleCell.className = "num";
 possibleCell.textContent = formatNumber(availability.possiblePallets);
+const loadsCell = document.createElement("td");
+loadsCell.className = "num";
+loadsCell.textContent = capacity
+? formatNumber(Math.ceil(availability.possiblePallets / capacity.palletsPorCarga))
+: "Cadastre a capacidade";
 const statusCell = document.createElement("td");
 const status = document.createElement("span");
 status.className = availability.possiblePallets < 1 ? "production-status low" : "production-status ready";
 status.textContent = availability.possiblePallets < 1 ? "Estoque baixo" : "Pode produzir";
 statusCell.appendChild(status);
-row.append(palletCell, clientCell, materialsCell, possibleCell, statusCell);
+row.append(palletCell, clientCell, materialsCell, possibleCell, loadsCell, statusCell);
 tbody.appendChild(row);
 });
 document.getElementById("empty-production-dashboard").classList.toggle("hidden", state.receitasProducao.length > 0);
@@ -2905,17 +3136,39 @@ summary.filter((row) => row.saldo <= 0).length
 const tbody = document.getElementById("tbody-saldo-estoque");
 tbody.innerHTML = summary.map((row) => `
 <tr>
+<td>${escapeHTML(row.cliente || "Cliente não informado")}</td>
 <td><strong>${escapeHTML(row.tipoItem || "Tipo não informado")}</strong></td>
 <td>${escapeHTML(row.medida || "—")}</td>
 <td class="num">${formatNumber(row.boxes)}</td>
 <td class="num"><strong>${formatQuantity(row.saldo)}</strong></td>
+<td class="num">${row.volumeCalculavel ? `${formatVolumeValue(row.volumeM3)} m³` : "—"}</td>
 </tr>
 `).join("");
 document.getElementById("empty-stock").classList.toggle("hidden", summary.length > 0);
-renderProductionDashboard(dailyStock.balances);
+renderProductionDashboard(dailyStock.balances, dailyStock.volumes);
+renderProductionRecipes();
 }
 
 document.getElementById("production-client").addEventListener("change", refreshProductionComponentOptions);
+document.getElementById("client-load-capacity-client").addEventListener("change", updateLoadCapacityInput);
+document.getElementById("client-load-capacity-form").addEventListener("submit", (event) => {
+event.preventDefault();
+const client = document.getElementById("client-load-capacity-client").value;
+const palletsPerLoad = Number(document.getElementById("client-pallets-per-load").value);
+if (!client || !Number.isSafeInteger(palletsPerLoad) || palletsPerLoad < 1) {
+showToast("Informe o cliente e a quantidade inteira de pallets por carga.");
+return;
+}
+const nextCapacities = [
+...state.capacidadesCarga.filter((capacity) => capacity.cliente !== client),
+{ cliente: client, palletsPorCarga: palletsPerLoad }
+];
+if (!saveState({ ...state, capacidadesCarga: nextCapacities })) return;
+state.capacidadesCarga = nextCapacities;
+renderLoadCapacities();
+renderDashboard();
+showToast(`Capacidade de carga de ${client} salva.`);
+});
 document.getElementById("btn-add-production-component").addEventListener("click", () => {
 const components = collectProductionComponents();
 renderProductionComponentRows(components.concat({}));
@@ -2998,8 +3251,8 @@ document.getElementById("filter-data").value = "";
 renderTable();
 });
 
-// Export CSV (Excel BR format with ;)
-document.getElementById("btn-export-csv").addEventListener("click", () => {
+// Exporta uma planilha Excel XML com cabeçalho, bordas e linhas alternadas.
+document.getElementById("btn-export-excel").addEventListener("click", () => {
 const rows = getFilteredRecords();
 if (rows.length === 0) {
 showToast("Não há registros para exportar.");
@@ -3023,30 +3276,57 @@ const header = [
 "Volume Total (m³)"
 ];
 
-const csvLines = [header.join(";")];
-rows.forEach((r) => {
-csvLines.push([
+const dataRows = rows.map((r) => [
 formatDateBR(r.dataRecebimento),
 formatStorageDuration(r.dataRecebimento),
 formatDateBR(r.dataConferencia),
-`"${String(r.conferente || "").replace(/"/g, '""')}"`,
-`"${String(r.cliente).replace(/"/g, '""')}"`,
-`"${String(getRecordBoxName(r) || "—").replace(/"/g, '""')}"`,
-`"${String(getItemTypeLabel(r)).replace(/"/g, '""')}"`,
-`"${String(r.medida).replace(/"/g, '""')}"`,
+String(r.conferente || ""),
+String(r.cliente),
+String(getRecordBoxName(r) || "—"),
+String(getItemTypeLabel(r)),
+String(r.medida),
 r.qtdPacotes,
 r.qtdLinhasPorPacote || "",
 r.qtdColunasPorPacote || "",
 r.qtdPorPacote,
 r.qtdTotalContada,
 formatVolumeM3(r.medida, r.qtdTotalContada)
-].join(";"));
-});
+]);
+const xmlEscape = (value) => String(value)
+.replace(/&/g, "&amp;")
+.replace(/</g, "&lt;")
+.replace(/>/g, "&gt;")
+.replace(/"/g, "&quot;");
+const worksheetRows = [header, ...dataRows].map((row, rowIndex) => {
+const style = rowIndex === 0 ? ' ss:StyleID="Header"' : rowIndex % 2 === 0 ? ' ss:StyleID="Alternate"' : "";
+const cells = row.map((value, cellIndex) => {
+const numeric = rowIndex > 0 && cellIndex >= 8 && cellIndex <= 12 &&
+value !== "" && Number.isFinite(Number(value));
+const type = numeric ? "Number" : "String";
+return `<Cell><Data ss:Type="${type}">${xmlEscape(value)}</Data></Cell>`;
+}).join("");
+return `<Row${style}>${cells}</Row>`;
+}).join("");
+const workbook = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Bottom"/><Font ss:FontName="Calibri" ss:Size="11"/></Style>
+  <Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#14532D" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#9CA3AF"/></Borders></Style>
+  <Style ss:ID="Alternate"><Interior ss:Color="#F0FDF4" ss:Pattern="Solid"/></Style>
+ </Styles>
+ <Worksheet ss:Name="Conferências">
+  <Table>${worksheetRows}</Table>
+  <x:AutoFilter x:Range="R1C1:R${dataRows.length + 1}C${header.length}"/>
+ </Worksheet>
+</Workbook>`;
 
-const bom = "\uFEFF";
-const blob = new Blob([bom + csvLines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-downloadBlob(blob, `conferencia_madeiras_${getTodayISO()}.csv`);
-showToast("Planilha CSV gerada para o Excel!");
+const blob = new Blob(["\uFEFF", workbook], { type: "application/vnd.ms-excel;charset=utf-8;" });
+downloadBlob(blob, `conferencia_madeiras_${getTodayISO()}.xls`);
+showToast("Tabela formatada exportada para o Excel!");
 });
 
 // Backup & Restore JSON

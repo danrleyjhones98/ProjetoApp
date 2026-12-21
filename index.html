@@ -12,7 +12,7 @@
     <title>Paleteria Alagoana</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=45" />
+    <link rel="stylesheet" href="./style.css?v=51" />
 </head>
 
 <body>
@@ -147,12 +147,17 @@
                     <div class="form-group">
                         <div class="label-row">
                             <label for="input-total">Quantidade Total de Unidades *</label>
-                            <span id="total-mode-tag" class="tag-auto">Auto</span>
+                            <div class="total-mode-toggle" role="group" aria-label="Modo de cálculo da quantidade total">
+                                <button type="button" id="btn-total-auto" class="total-mode-button active"
+                                    aria-pressed="true">Automático</button>
+                                <button type="button" id="btn-total-manual" class="total-mode-button"
+                                    aria-pressed="false">Manual</button>
+                            </div>
                         </div>
                         <input type="number" id="input-total" inputmode="numeric" min="0" step="1"
                             required />
-                        <small class="hint">Calculado automaticamente (pacotes × unidades por pacote); você pode
-                            ajustar se houver peças avulsas.</small>
+                        <small class="hint">Automático calcula pacotes × unidades por pacote. Em Manual, informe o total
+                            diretamente; selecione Automático para voltar a recalcular.</small>
                     </div>
 
                     <div class="form-group">
@@ -174,7 +179,7 @@
                                 </svg>
                             </button>
                             <input type="date" id="input-data-recebimento-picker" class="date-picker-input"
-                                tabindex="-1" aria-hidden="true" />
+                                aria-label="Selecionar data de chegada no calendário" title="Selecionar data de chegada" />
                         </div>
                         <small class="hint">Digite a data como DD/MM/AAAA ou selecione pelo calendário. O tempo desde
                             a chegada é calculado automaticamente.</small>
@@ -192,7 +197,7 @@
                                 </svg>
                             </button>
                             <input type="date" id="input-data-picker" class="date-picker-input"
-                                tabindex="-1" aria-hidden="true" />
+                                aria-label="Selecionar data da conferência no calendário" title="Selecionar data da conferência" />
                         </div>
                         <small class="hint">Digite DD/MM/AAAA ou selecione no calendário.</small>
                     </div>
@@ -243,7 +248,7 @@
         <section id="tab-dashboard" class="tab-panel">
             <div class="card">
                 <h2>Dashboard de Estoque</h2>
-                <p class="section-desc">O saldo considera a conferência mais recente de cada Box. Os materiais são somados por tipo e medida, independentemente do cliente, e comparados com as composições da aba Produção.</p>
+                <p class="section-desc">O saldo considera a conferência mais recente de cada Box. Estoque e volume em m³ são agrupados por cliente, tipo e medida; a produção usa somente os materiais daquele cliente.</p>
             </div>
 
             <div class="kpi-grid stock-kpi-grid">
@@ -275,10 +280,12 @@
                     <table class="excel-table">
                         <thead>
                             <tr>
+                                <th>Cliente</th>
                                 <th>Tipo de item</th>
                                 <th>Medida</th>
                                 <th class="num">Boxes com esse material</th>
-                                <th class="num">Saldo diário</th>
+                                <th class="num">Saldo diário (unidades)</th>
+                                <th class="num">Volume diário (m³)</th>
                             </tr>
                         </thead>
                         <tbody id="tbody-saldo-estoque"></tbody>
@@ -289,15 +296,16 @@
 
             <div class="card">
                 <h3>Disponibilidade para produção de pallets</h3>
-                <p class="hint">O saldo disponível usa a última conferência de cada Box e é somado por tipo e medida. A capacidade é o total de pallets que a composição cadastrada permite produzir.</p>
+                <p class="hint">O saldo disponível usa a última conferência de cada Box e é somado por tipo e medida. As cargas usam a capacidade cadastrada por cliente; a última carga pode ser parcial.</p>
                 <div class="table-wrapper">
                     <table class="excel-table">
                         <thead>
                             <tr>
                                 <th>Pallet</th>
                                 <th>Cliente</th>
-                                <th>Materiais (saldo / por pallet)</th>
+                                <th>Materiais (unidades e volume)</th>
                                 <th class="num">Pallets possíveis</th>
+                                <th class="num">Cargas para escoar</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
@@ -341,6 +349,39 @@
             </div>
 
             <div class="card">
+                <h3>Capacidade de carga por cliente</h3>
+                <p class="hint">Informe quantos pallets cabem em cada carga. Essa capacidade é usada para calcular a quantidade de viagens com base no estoque disponível.</p>
+                <form id="client-load-capacity-form" class="grid-2" autocomplete="off">
+                    <div class="form-group">
+                        <label for="client-load-capacity-client">Cliente *</label>
+                        <select id="client-load-capacity-client" required>
+                            <option value="">Selecione um cliente...</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="client-pallets-per-load">Pallets por carga *</label>
+                        <input type="number" id="client-pallets-per-load" min="1" step="1" inputmode="numeric" required />
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary btn-sm">Salvar capacidade</button>
+                    </div>
+                </form>
+                <div class="table-wrapper">
+                    <table class="excel-table">
+                        <thead>
+                            <tr>
+                                <th>Cliente</th>
+                                <th class="num">Pallets por carga</th>
+                                <th class="actions-col">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-client-load-capacities"></tbody>
+                    </table>
+                </div>
+                <div id="empty-client-load-capacities" class="empty-state">Nenhuma capacidade cadastrada.</div>
+            </div>
+
+            <div class="card">
                 <h3>Composições cadastradas</h3>
                 <div class="table-wrapper">
                     <table class="excel-table">
@@ -349,6 +390,8 @@
                                 <th>Pallet</th>
                                 <th>Cliente</th>
                                 <th>Materiais por pallet</th>
+                                <th class="num">Pallets possíveis</th>
+                                <th class="num">Cargas para escoar</th>
                                 <th class="actions-col">Ações</th>
                             </tr>
                         </thead>
@@ -385,15 +428,18 @@
                         <select id="filter-tipo" aria-label="Filtrar por tipo de item">
                             <option value="">Todos os itens</option>
                         </select>
-                        <input type="date" id="filter-data" aria-label="Filtrar por data" />
+                        <label class="filter-date-control" for="filter-data">
+                            <span>Data da conferência diária</span>
+                            <input type="date" id="filter-data" aria-label="Filtrar pela data da conferência diária" />
+                        </label>
                     </div>
 
                     <div class="export-bar">
                         <button type="button" id="btn-clear-filters" class="btn btn-ghost btn-sm">Limpar
                             filtros</button>
                         <div class="export-buttons">
-                            <button type="button" id="btn-export-csv" class="btn btn-excel btn-sm">Exportar Excel
-                                (.CSV)</button>
+                            <button type="button" id="btn-export-excel" class="btn btn-excel btn-sm">Exportar tabela
+                                (.XLS)</button>
                             <button type="button" id="btn-export-json" class="btn btn-secondary btn-sm">Backup
                                 JSON</button>
                             <label for="input-import-json" class="btn btn-secondary btn-sm file-label">Restaurar</label>
@@ -464,16 +510,20 @@
             </p>
 
             <div class="card">
-                <h3>Sincronização segura entre aparelhos</h3>
-                <p class="hint">A sincronização usa uma API privada. A chave fica somente neste aparelho; não informe sua senha do GitHub aqui.</p>
+                <h3>Sincronização com o servidor</h3>
+                <p class="hint">Informe o endereço usado para abrir este app e a chave do servidor. Ao abrir pelo link temporário do Cloudflare, a configuração acompanha automaticamente o link atual.</p>
+                <h4>Link temporário do Cloudflare</h4>
+                <p class="hint">O link HTTPS é público e muda quando o túnel reinicia. Qualquer pessoa com o link pode abrir o app; a chave continua necessária para sincronizar os dados.</p>
+                <p id="cloudflare-tunnel-status" class="sync-status" role="status" aria-live="polite">Aguardando o túnel temporário.</p>
+                <a id="cloudflare-tunnel-link" class="btn btn-secondary btn-sm hidden" target="_blank" rel="noopener noreferrer"></a>
                 <form id="form-sync-settings" autocomplete="off">
                     <div class="grid-2">
                         <div class="form-group">
-                            <label for="sync-worker-url">Endereço do serviço seguro *</label>
-                            <input type="url" id="sync-worker-url" inputmode="url" placeholder="https://seu-servico.workers.dev" autocomplete="url" required />
+                            <label for="sync-worker-url">Endereço do servidor *</label>
+                            <input type="url" id="sync-worker-url" inputmode="url" placeholder="http://192.168.1.10:8080" autocomplete="url" required />
                         </div>
                         <div class="form-group">
-                            <label for="sync-access-key">Chave de acesso do serviço *</label>
+                            <label for="sync-access-key">Chave de acesso *</label>
                             <input type="password" id="sync-access-key" minlength="32" autocomplete="new-password" required />
                         </div>
                     </div>
@@ -482,10 +532,10 @@
                 <p id="sync-status" class="sync-status" role="status" aria-live="polite">Sincronização não configurada</p>
                 <div class="sync-actions">
                     <button type="button" id="btn-sync-now" class="btn btn-primary btn-sm">Sincronizar agora</button>
-                    <button type="button" id="btn-sync-download" class="btn btn-secondary btn-sm">Baixar dados da nuvem</button>
+                    <button type="button" id="btn-sync-download" class="btn btn-secondary btn-sm">Baixar dados do servidor</button>
                     <button type="button" id="btn-sync-upload" class="btn btn-secondary btn-sm">Enviar dados deste aparelho</button>
                 </div>
-                <p class="hint">Se houver alterações diferentes nos dois lugares, a sincronização para e pede uma escolha para evitar apagar dados.</p>
+                <p class="hint">Depois de salvar a configuração uma vez em cada aparelho, as alterações são enviadas e verificadas automaticamente enquanto o app estiver aberto e conectado à internet, inclusive em outra rede pelo link HTTPS. O navegador pode atrasar verificações em segundo plano; ao voltar ao app, ele verifica novamente. Se houver alterações diferentes ao mesmo tempo, será preciso escolher qual versão manter para evitar apagar dados.</p>
             </div>
 
             <div class="card">
@@ -585,7 +635,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="./app.js?v=45"></script>
+    <script src="./app.js?v=51"></script>
 </body>
 
 </html>

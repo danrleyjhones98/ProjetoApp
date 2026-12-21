@@ -1,0 +1,10 @@
+sync-server/config.json
+sync-server/*.sqlite3
+sync-server/*.sqlite3-shm
+sync-server/*.sqlite3-wal
+sync-server/tunnel-url.txt
+sync-server/tunnel-url.txt.tmp
+sync-server/cloudflared.log*
+ProjetoApp.zip
+ProjetoApp.rar
+__pycache__/
